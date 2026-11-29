@@ -58,6 +58,10 @@ The full contract, including close codes, endpointing settings, and how to add m
 ### Benchmarking
 The evaluation metrics for comparing the performance of Whisper Flow are Word Error Rate (WER) and latency. Latency is measured as the time between two subsequent partial results, with the goal of achieving sub-second latency. We're not starting from scratch, as several quality benchmarks have already been performed for different ASR engines. I will rely on the research article ["Benchmarking Open Source and Paid Services for Speech to Text"](https://www.frontiersin.org/articles/10.3389/fdata.2023.1210559/full) for guidance. For benchmarking the current implementation of Whisper Flow, I use [LibriSpeech](https://www.openslr.org/12).
 
+The plan for making the server faster, ranked by impact, is in
+[docs/performance/performance.md](docs/performance/performance.md), with an animated walkthrough
+in [docs/performance/performance.html](docs/performance/performance.html) (open it in a browser).
+
 ```bash
 | Partial | Latency | Result |
 

@@ -1,0 +1,498 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>whisper-flow: performance plan</title>
+<style>
+  :root {
+    --bg: #fafaf9; --panel: #ffffff; --ink: #1c1917; --muted: #57534e; --line: #e7e5e4;
+    --accent: #0f766e; --accent-soft: #ccfbf1; --warn: #b45309; --warn-soft: #fef3c7;
+    --bad: #b91c1c; --bad-soft: #fee2e2; --good: #15803d; --good-soft: #dcfce7;
+    --speech: #0f766e; --silence: #d6d3d1;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0c0a09; --panel: #1c1917; --ink: #f5f5f4; --muted: #a8a29e; --line: #292524;
+      --accent: #2dd4bf; --accent-soft: #134e4a; --warn: #f59e0b; --warn-soft: #451a03;
+      --bad: #f87171; --bad-soft: #450a0a; --good: #4ade80; --good-soft: #052e16;
+      --speech: #2dd4bf; --silence: #44403c;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 960px; margin: 0 auto; padding: 48px 24px 96px; }
+  h1 { font-size: 2.2rem; line-height: 1.2; margin: 0 0 8px; letter-spacing: -0.02em; }
+  h2 { font-size: 1.4rem; margin: 0 0 4px; letter-spacing: -0.01em; }
+  h3 { font-size: 1rem; margin: 0; }
+  p { margin: 8px 0; }
+  .lede { color: var(--muted); font-size: 1.1rem; max-width: 720px; }
+  .note { color: var(--muted); font-size: 0.85rem; }
+  code { font-family: var(--mono); font-size: 0.88em; background: var(--line); padding: 1px 5px; border-radius: 4px; }
+  section { margin-top: 56px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 20px; margin-top: 16px; }
+  .tag { display: inline-block; font-size: 0.75rem; font-weight: 600; padding: 2px 8px; border-radius: 999px; margin-right: 6px; }
+  .tag.high { background: var(--bad-soft); color: var(--bad); }
+  .tag.med { background: var(--warn-soft); color: var(--warn); }
+  .tag.low { background: var(--line); color: var(--muted); }
+  .tag.item { background: var(--accent-soft); color: var(--accent); }
+  .toggle { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; margin: 8px 0 12px; }
+  .toggle button {
+    font: inherit; font-size: 0.9rem; border: 0; background: transparent; color: var(--muted);
+    padding: 6px 14px; cursor: pointer;
+  }
+  .toggle button[aria-pressed="true"] { background: var(--accent); color: var(--bg); }
+  .replay { font: inherit; font-size: 0.85rem; border: 1px solid var(--line); background: transparent; color: var(--muted); border-radius: 8px; padding: 5px 12px; cursor: pointer; margin-left: 8px; }
+
+  /* pipeline */
+  .pipeline svg { width: 100%; height: auto; display: block; }
+  .pipeline .box { fill: var(--panel); stroke: var(--line); stroke-width: 1.5; }
+  .pipeline .hot { fill: var(--bad-soft); stroke: var(--bad); stroke-width: 2; }
+  .pipeline text { fill: var(--ink); font: 14px system-ui, sans-serif; }
+  .pipeline .sub { fill: var(--muted); font-size: 12px; }
+  .pipeline .wire { stroke: var(--line); stroke-width: 2; fill: none; }
+  .pipeline .chunk { fill: var(--speech); }
+  .pipeline .result { fill: var(--good); }
+  .pipeline .busy { fill: var(--bad); }
+
+  /* timeline */
+  .lanes { position: relative; margin-top: 8px; }
+  .lane { display: grid; grid-template-columns: 110px 1fr; align-items: center; margin: 6px 0; }
+  .lane-label { font-size: 0.85rem; color: var(--muted); }
+  .track { position: relative; height: 30px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .seg { position: absolute; top: 4px; bottom: 4px; border-radius: 4px; }
+  .seg.speech { background: var(--speech); opacity: 0.85; }
+  .seg.silence { background: var(--silence); }
+  .blk { position: absolute; top: 5px; bottom: 5px; border-radius: 3px; background: var(--accent); opacity: 0.15; transition: opacity 0.15s; }
+  .blk.waste { background: var(--warn); }
+  .blk.extra { background: var(--bad); }
+  .blk.on { opacity: 1; }
+  .tick { position: absolute; top: 6px; width: 3px; height: 18px; border-radius: 2px; background: var(--muted); opacity: 0; transition: opacity 0.15s; }
+  .tick.final { width: 10px; height: 18px; background: var(--good); }
+  .tick.on { opacity: 1; }
+  .playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--ink); opacity: 0.6; pointer-events: none; }
+  .axis { display: grid; grid-template-columns: 110px 1fr; font-size: 0.75rem; color: var(--muted); }
+  .axis div:last-child { display: flex; justify-content: space-between; }
+  .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 0.82rem; color: var(--muted); margin-top: 10px; }
+  .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; margin-right: 5px; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-top: 14px; }
+  .stat { border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; }
+  .stat b { display: block; font-size: 1.5rem; font-variant-numeric: tabular-nums; }
+  .stat span { font-size: 0.82rem; color: var(--muted); }
+
+  /* encoder */
+  .bar-row { display: grid; grid-template-columns: 150px 1fr; align-items: center; gap: 10px; margin: 10px 0; }
+  .bar-row .lbl { font-size: 0.85rem; color: var(--muted); }
+  .bar-outer { position: relative; height: 26px; border: 1px dashed var(--line); border-radius: 6px; }
+  .bar { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 5px; transition: width 1.2s cubic-bezier(.2,.8,.2,1); }
+  .bar.audio { background: var(--speech); }
+  .bar.enc { background: repeating-linear-gradient(45deg, var(--bad-soft), var(--bad-soft) 6px, var(--panel) 6px, var(--panel) 12px); border: 1.5px solid var(--bad); }
+  .bar.enc.small { border-color: var(--good); background: var(--good-soft); }
+  .scale { display: grid; grid-template-columns: 150px 1fr; gap: 10px; font-size: 0.75rem; color: var(--muted); }
+  .scale div:last-child { display: flex; justify-content: space-between; }
+
+  /* agreement */
+  .hyp { display: grid; grid-template-columns: 110px 1fr; align-items: center; margin: 8px 0; }
+  .words { display: flex; flex-wrap: wrap; gap: 6px; min-height: 32px; }
+  .w {
+    font-family: var(--mono); font-size: 0.9rem; padding: 3px 9px; border-radius: 6px;
+    border: 1px solid var(--line); background: var(--bg); opacity: 0; transform: translateY(6px);
+    transition: opacity .3s, transform .3s, background .3s, border-color .3s, color .3s;
+  }
+  .w.in { opacity: 1; transform: none; }
+  .w.ok { background: var(--good-soft); border-color: var(--good); color: var(--good); }
+  .w.no { background: var(--bad-soft); border-color: var(--bad); color: var(--bad); }
+  .w.held { border-style: dashed; color: var(--muted); }
+  .committed { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; min-height: 44px; }
+
+  /* roadmap */
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 12px; margin-top: 16px; }
+  .card {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px;
+    opacity: 0; transform: translateY(14px); transition: opacity .5s, transform .5s;
+  }
+  .card.seen { opacity: 1; transform: none; }
+  .card p { font-size: 0.9rem; color: var(--muted); margin: 6px 0 0; }
+  .card .head { display: flex; gap: 8px; align-items: baseline; }
+  .card .n { font-family: var(--mono); color: var(--muted); font-size: 0.85rem; }
+  .order { counter-reset: step; list-style: none; padding: 0; display: grid; gap: 12px; margin-top: 16px; }
+  .order li { counter-increment: step; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px 14px 60px; position: relative; }
+  .order li::before {
+    content: counter(step); position: absolute; left: 16px; top: 14px; width: 30px; height: 30px; border-radius: 50%;
+    background: var(--accent); color: var(--bg); display: grid; place-items: center; font-weight: 700;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition: none !important; animation: none !important; }
+    .card { opacity: 1; transform: none; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <p class="note">whisper-flow · docs/performance</p>
+    <h1>Making whisper-flow faster</h1>
+    <p class="lede">Almost all of the server's time goes to Whisper inference, and the streaming loop
+      runs inference more often than it needs to. This page shows where the time goes and the
+      changes that win it back, ranked by impact. The written plan with file references is in
+      <a href="performance.md">performance.md</a>.</p>
+    <p class="note">The animations are illustrative and use made-up durations, not measurements.
+      Step 0 of the plan is to measure.</p>
+  </header>
+
+  <section>
+    <h2>Where the time goes</h2>
+    <p>Audio arrives in 64 ms chunks and joins the current window. The loop sends the window to
+      Whisper again and again to produce partials. The Whisper box is busy almost all the time; the
+      WebSocket, JSON and numpy steps around it are tiny next to it.</p>
+    <div class="panel pipeline">
+      <svg id="pipe" viewBox="0 0 900 200" role="img" aria-label="Pipeline: microphone chunks flow into a window, into Whisper, and out as partial results">
+        <path id="p-in" class="wire" d="M150 100 H330"/>
+        <path id="p-mid" class="wire" d="M450 100 H560"/>
+        <path id="p-out" class="wire" d="M760 100 H880"/>
+        <rect class="box" x="20" y="60" width="130" height="80" rx="10"/>
+        <text x="85" y="96" text-anchor="middle">Client mic</text>
+        <text x="85" y="116" text-anchor="middle" class="sub">16 kHz PCM</text>
+        <rect class="box" x="330" y="60" width="120" height="80" rx="10"/>
+        <text x="390" y="96" text-anchor="middle">Window</text>
+        <text x="390" y="116" text-anchor="middle" class="sub">Segment.window</text>
+        <rect class="hot" x="560" y="40" width="200" height="120" rx="12"/>
+        <text x="660" y="88" text-anchor="middle">Whisper inference</text>
+        <text x="660" y="108" text-anchor="middle" class="sub">≈ all of the time</text>
+        <rect x="590" y="122" width="140" height="8" rx="4" fill="var(--line)"/>
+        <rect class="busy" x="590" y="122" width="10" height="8" rx="4">
+          <animate attributeName="width" values="10;140;140;10" keyTimes="0;0.85;0.95;1" dur="1.6s" repeatCount="indefinite"/>
+        </rect>
+        <text x="820" y="80" text-anchor="middle" class="sub">partials</text>
+        <g id="chunks"></g>
+      </svg>
+    </div>
+  </section>
+
+  <section>
+    <h2>One utterance, today vs. after items 4 and 6</h2>
+    <p>Today the loop re-transcribes back to back, including while only silence is arriving, and
+      when the segment ends by silence it runs one more full pass to make the final. With paced
+      re-transcription (6) and the last partial reused as the final (4), the same utterance uses
+      fewer calls and its final arrives sooner.</p>
+    <div class="panel">
+      <div class="toggle" role="group" aria-label="Scenario">
+        <button type="button" data-scn="today" aria-pressed="true">Today</button>
+        <button type="button" data-scn="after" aria-pressed="false">After 4 + 6</button>
+      </div>
+      <div class="lanes" id="lanes">
+        <div class="lane"><div class="lane-label">Audio</div><div class="track" id="t-audio"></div></div>
+        <div class="lane"><div class="lane-label">Whisper calls</div><div class="track" id="t-calls"></div></div>
+        <div class="lane"><div class="lane-label">Results</div><div class="track" id="t-res"></div></div>
+      </div>
+      <div class="axis"><div></div><div><span>0 s</span><span>1 s</span><span>2 s</span><span>3 s</span><span>4 s</span><span>5 s</span></div></div>
+      <div class="legend">
+        <span><i style="background:var(--speech)"></i>speech</span>
+        <span><i style="background:var(--silence)"></i>silence</span>
+        <span><i style="background:var(--accent)"></i>useful call</span>
+        <span><i style="background:var(--warn)"></i>call on silence only</span>
+        <span><i style="background:var(--bad)"></i>extra pass for the final</span>
+        <span><i style="background:var(--good)"></i>final result</span>
+      </div>
+      <div class="stats">
+        <div class="stat"><b id="s-calls">–</b><span>Whisper calls for this utterance</span></div>
+        <div class="stat"><b id="s-final">–</b><span>final arrives after speech ends</span></div>
+        <div class="stat"><b id="s-waste">–</b><span>calls that saw only silence</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Whisper pads every window to 30 seconds <span class="tag high">High</span><span class="tag item">item 3</span></h2>
+    <p>The encoder always runs on 30 s of input, so a 2.5 s window costs as much encoder time as a
+      full 30 s one. whisper.cpp's <code>audio_ctx</code> sizes the encoder to the real audio plus a
+      margin. It needs the whisper.cpp backend (item 1).</p>
+    <div class="panel">
+      <div class="toggle" role="group" aria-label="Encoder context">
+        <button type="button" data-enc="pad" aria-pressed="true">Padded (today)</button>
+        <button type="button" data-enc="ctx" aria-pressed="false">audio_ctx sized</button>
+      </div>
+      <div class="bar-row"><div class="lbl">Audio in window</div><div class="bar-outer"><div class="bar audio" style="width:8.33%"></div></div></div>
+      <div class="bar-row"><div class="lbl">Encoder input</div><div class="bar-outer"><div class="bar enc" id="enc" style="width:100%"></div></div></div>
+      <div class="scale"><div></div><div><span>0 s</span><span>10 s</span><span>20 s</span><span>30 s</span></div></div>
+      <p class="note" id="enc-note">Encoder input: 30 s for 2.5 s of speech.</p>
+    </div>
+  </section>
+
+  <section>
+    <h2>Consecutive partials must agree <span class="tag med">Medium</span><span class="tag item">item 5</span></h2>
+    <p>Words are committed (and their audio dropped from the window) only when two consecutive
+      partials agree on them, and only outside the last <code>WF_COMMIT_MARGIN_MS</code>. With
+      <code>temperature=0.1</code> Whisper samples, so the same audio can come back worded
+      differently and little gets committed. Greedy decoding gives the same answer for the same
+      audio.</p>
+    <div class="panel">
+      <div class="toggle" role="group" aria-label="Decoding">
+        <button type="button" data-dec="sample" aria-pressed="true">Sampling (0.1, today)</button>
+        <button type="button" data-dec="greedy" aria-pressed="false">Greedy (0.0)</button>
+      </div>
+      <button type="button" class="replay" id="dec-replay">Replay</button>
+      <div class="hyp"><div class="lane-label">Partial N</div><div class="words" id="h1"></div></div>
+      <div class="hyp"><div class="lane-label">Partial N+1</div><div class="words" id="h2"></div></div>
+      <div class="hyp"><div class="lane-label">Committed</div><div class="words committed" id="hc"></div></div>
+      <p class="note" id="dec-note"></p>
+    </div>
+  </section>
+
+  <section>
+    <h2>The full list, by impact</h2>
+    <p>Each item can be its own PR. Details and file references are in <a href="performance.md">performance.md</a>.</p>
+    <div class="cards" id="cards"></div>
+  </section>
+
+  <section>
+    <h2>Suggested order</h2>
+    <ol class="order">
+      <li><h3>One-liners: fp16 on CUDA (2) and greedy decoding (5)</h3>
+        <p class="note">A free speedup on NVIDIA, and partials that agree sooner, so words commit and segments close sooner.</p></li>
+      <li><h3>Loop changes in streaming.py: reuse the final (4) and pace calls (6)</h3>
+        <p class="note">Finals arrive one inference sooner, and one server handles more sessions.</p></li>
+      <li><h3>New backends: whisper.cpp / faster-whisper (1) with audio_ctx (3)</h3>
+        <p class="note">The biggest change and the biggest gain. Do it with step 0's measurements in place to show the improvement.</p></li>
+    </ol>
+  </section>
+</main>
+
+<script>
+(() => {
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  /* ---------- pipeline: chunks and results moving along the wires ---------- */
+  const svgNS = "http://www.w3.org/2000/svg";
+  const chunks = document.getElementById("chunks");
+  const mover = (pathId, cls, r, dur, begin) => {
+    const c = document.createElementNS(svgNS, "circle");
+    c.setAttribute("r", r);
+    c.setAttribute("class", cls);
+    const a = document.createElementNS(svgNS, "animateMotion");
+    a.setAttribute("dur", dur);
+    a.setAttribute("begin", begin);
+    a.setAttribute("repeatCount", "indefinite");
+    const mp = document.createElementNS(svgNS, "mpath");
+    mp.setAttribute("href", "#" + pathId);
+    a.appendChild(mp);
+    c.appendChild(a);
+    chunks.appendChild(c);
+  };
+  // negative begins: every dot is already on its wire at load, none waits at the origin
+  for (let i = 0; i < 6; i++) mover("p-in", "chunk", 5, "1.2s", (-i * 0.2) + "s");
+  for (let i = 0; i < 3; i++) mover("p-mid", "chunk", 7, "1.6s", (-i * 0.53) + "s");
+  mover("p-out", "result", 6, "1.6s", "0s");
+  if (reduce) document.getElementById("pipe").pauseAnimations();
+
+  /* ---------- timeline ---------- */
+  const AXIS = 5; // seconds shown
+  const SPEECH = [0.3, 3.4];
+  const SILENCE_MS = 0.6;
+  const CALL = 0.2; // illustrative duration of one Whisper call
+
+  function today() {
+    const calls = [];
+    let s = 0.4;
+    const silenceEnd = SPEECH[1] + SILENCE_MS;
+    while (s < silenceEnd) {
+      calls.push({ s, e: s + CALL, kind: s >= SPEECH[1] ? "waste" : "use" });
+      s += CALL + 0.01; // 10 ms sleep, then the next pass
+    }
+    const fs = Math.max(silenceEnd, calls[calls.length - 1].e);
+    calls.push({ s: fs, e: fs + CALL, kind: "extra" });
+    return { calls, final: fs + CALL };
+  }
+  function after() {
+    const calls = [];
+    let s = 0.55;
+    while (s + 0.3 <= SPEECH[1]) {
+      calls.push({ s, e: s + CALL, kind: "use" });
+      s += 0.3; // only after 250 ms+ of new audio
+    }
+    calls.push({ s: SPEECH[1] + 0.05, e: SPEECH[1] + 0.05 + CALL, kind: "use" }); // covers the tail
+    return { calls, final: SPEECH[1] + SILENCE_MS }; // last partial reused: no extra pass
+  }
+  const SCN = { today: today(), after: after() };
+
+  const pct = (t) => (t / AXIS * 100) + "%";
+  const tAudio = document.getElementById("t-audio");
+  const tCalls = document.getElementById("t-calls");
+  const tRes = document.getElementById("t-res");
+  const lanes = document.getElementById("lanes");
+  const ph = document.createElement("div");
+  ph.className = "playhead";
+  let current = "today", start = performance.now(), items = [];
+
+  function seg(track, cls, a, b) {
+    const d = document.createElement("div");
+    d.className = cls;
+    d.style.left = pct(a);
+    d.style.width = pct(b - a);
+    track.appendChild(d);
+    return d;
+  }
+  function build(name) {
+    current = name;
+    const sc = SCN[name];
+    tAudio.innerHTML = ""; tCalls.innerHTML = ""; tRes.innerHTML = "";
+    seg(tAudio, "seg silence", 0, SPEECH[0]);
+    seg(tAudio, "seg speech", SPEECH[0], SPEECH[1]);
+    seg(tAudio, "seg silence", SPEECH[1], AXIS);
+    items = [];
+    for (const c of sc.calls) {
+      const el = seg(tCalls, "blk" + (c.kind === "use" ? "" : " " + c.kind), c.s, c.e);
+      items.push({ el, at: c.s });
+      if (c.kind !== "extra") {
+        const t = document.createElement("div");
+        t.className = "tick";
+        t.style.left = pct(c.e);
+        tRes.appendChild(t);
+        items.push({ el: t, at: c.e });
+      }
+    }
+    const f = document.createElement("div");
+    f.className = "tick final";
+    f.style.left = `calc(${pct(sc.final)} - 5px)`;
+    tRes.appendChild(f);
+    items.push({ el: f, at: sc.final });
+    document.getElementById("s-calls").textContent = sc.calls.length;
+    document.getElementById("s-final").textContent = "+" + (sc.final - SPEECH[1]).toFixed(2) + " s";
+    document.getElementById("s-waste").textContent = sc.calls.filter((c) => c.kind === "waste").length;
+    start = performance.now();
+    if (reduce) items.forEach((i) => i.el.classList.add("on"));
+  }
+
+  const trackLeft = () => tCalls.offsetLeft;
+  function frame(now) {
+    const loop = 7000; // ms for one pass over the 5 s axis, plus a pause at the end
+    const t = Math.min(((now - start) % loop) / 6000 * AXIS, AXIS);
+    for (const i of items) i.el.classList.toggle("on", t >= i.at);
+    ph.style.left = (trackLeft() + tCalls.clientWidth * t / AXIS) + "px";
+    requestAnimationFrame(frame);
+  }
+  document.querySelectorAll("[data-scn]").forEach((b) => b.addEventListener("click", () => {
+    document.querySelectorAll("[data-scn]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+    build(b.dataset.scn);
+  }));
+  build("today");
+  if (!reduce) { lanes.appendChild(ph); requestAnimationFrame(frame); }
+
+  /* ---------- encoder padding ---------- */
+  const enc = document.getElementById("enc");
+  const encNote = document.getElementById("enc-note");
+  document.querySelectorAll("[data-enc]").forEach((b) => b.addEventListener("click", () => {
+    document.querySelectorAll("[data-enc]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+    const small = b.dataset.enc === "ctx";
+    enc.style.width = small ? "10%" : "100%";
+    enc.classList.toggle("small", small);
+    encNote.textContent = small
+      ? "Encoder input: about 3 s (2.5 s of speech plus a margin). Encoder cost grows with its input length."
+      : "Encoder input: 30 s for 2.5 s of speech.";
+  }));
+
+  /* ---------- agreement ---------- */
+  const DEC = {
+    sample: {
+      a: ["add", "a", "test", "for", "the", "commit", "margin"],
+      b: ["add", "the", "test", "for", "a", "commit", "margin", "setting"],
+      note: "The partials differ at word 2, so only “add” can be committed; everything after the first difference waits. The window stays long and every following call re-transcribes it.",
+    },
+    greedy: {
+      a: ["add", "a", "test", "for", "the", "commit", "margin"],
+      b: ["add", "a", "test", "for", "the", "commit", "margin", "setting"],
+      note: "The partials agree on seven words. The last ones are inside the commit margin and stay pending; the rest are committed and their audio leaves the window.",
+    },
+  };
+  const MARGIN_WORDS = 2;
+  let decMode = "sample", timers = [];
+  const h1 = document.getElementById("h1"), h2 = document.getElementById("h2"), hc = document.getElementById("hc");
+  const later = (fn, ms) => timers.push(setTimeout(fn, reduce ? 0 : ms));
+
+  function chips(box, words) {
+    box.innerHTML = "";
+    return words.map((w) => {
+      const s = document.createElement("span");
+      s.className = "w";
+      s.textContent = w;
+      box.appendChild(s);
+      return s;
+    });
+  }
+  function playDec() {
+    timers.forEach(clearTimeout); timers = [];
+    const d = DEC[decMode];
+    const c1 = chips(h1, d.a), c2 = chips(h2, d.b);
+    hc.innerHTML = "";
+    document.getElementById("dec-note").textContent = "";
+    c1.forEach((c, i) => later(() => c.classList.add("in"), 80 * i));
+    c2.forEach((c, i) => later(() => c.classList.add("in"), 700 + 80 * i));
+    let agreed = 0;
+    while (agreed < d.a.length && d.a[agreed] === d.b[agreed]) agreed++;
+    const commit = Math.max(0, Math.min(agreed, d.b.length - MARGIN_WORDS));
+    // the common prefix stops at the first difference; words after it wait, even if they match
+    for (let i = 0; i < d.a.length; i++) {
+      later(() => {
+        const cls = i < commit ? "ok" : i === agreed ? "no" : "held";
+        c1[i].classList.add(cls);
+        if (c2[i]) c2[i].classList.add(cls);
+      }, 1600 + 160 * i);
+    }
+    later(() => {
+      chips(hc, d.b.slice(0, commit)).forEach((c, i) => later(() => c.classList.add("in", "ok"), 90 * i));
+      if (!commit) hc.textContent = "(nothing yet)";
+      document.getElementById("dec-note").textContent = d.note;
+    }, 1600 + 160 * d.a.length + 300);
+  }
+  document.querySelectorAll("[data-dec]").forEach((b) => b.addEventListener("click", () => {
+    document.querySelectorAll("[data-dec]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+    decMode = b.dataset.dec;
+    playDec();
+  }));
+  document.getElementById("dec-replay").addEventListener("click", playDec);
+
+  /* ---------- roadmap cards ---------- */
+  const PLAN = [
+    [0, "pre", "Measure first", "Per-call latency, window length, time-to-final and replica wait time, reported by ./run.sh -benchmark next to WER."],
+    [1, "high", "Pluggable backend", "whisper.cpp (Metal on Apple Silicon) and faster-whisper (fp16 CUDA, int8 CPU), with PyTorch kept as the fallback."],
+    [2, "high", "fp16 on CUDA", "fp16=False is hardcoded, so NVIDIA GPUs run in fp32. A one-line change."],
+    [3, "high", "Size the encoder to the audio", "Stop paying for 30 s of encoder work on a 2 s window (whisper.cpp audio_ctx)."],
+    [4, "high", "Reuse the last partial as the final", "When only silence followed it, skip the extra full pass in close_segment."],
+    [5, "med", "Greedy decoding", "temperature (0.0, 0.2, 0.4): partials agree sooner, so words commit and segments close sooner."],
+    [6, "med", "Pace re-transcription", "Transcribe after 250 ms+ of new audio, not on every 10 ms tick and not on silence."],
+    [7, "med", "Model-based VAD", "Silero VAD instead of an amplitude threshold, so noise doesn't stretch windows to the 64 s cap. Allows a shorter WF_SILENCE_MS."],
+    [8, "med", "Faster models", "distil-small.en, distil-large-v3 and quantized variants for users who need more accuracy than tiny.en."],
+    [9, "med", "Concurrency", "Limit torch threads per replica on CPU; batch sessions in one forward pass on GPU."],
+    [10, "med", "Preload and warm up", "WF_PRELOAD_MODELS plus one dummy inference at startup, so the first session isn't slow."],
+    [11, "low", "Slim results", "Opt-in text-only results; clients like whisper-code read only data.text."],
+    [12, "low", "Small CPU cleanups", "Wait on the queue instead of polling, keep a running window duration, use a deque."],
+  ];
+  const label = { pre: ["item", "First"], high: ["high", "High"], med: ["med", "Medium"], low: ["low", "Low"] };
+  const cards = document.getElementById("cards");
+  const io = "IntersectionObserver" in window && !reduce
+    ? new IntersectionObserver((entries) => entries.forEach((e) => {
+        if (e.isIntersecting) { e.target.classList.add("seen"); io.unobserve(e.target); }
+      }), { threshold: 0.2 })
+    : null;
+  PLAN.forEach(([n, lvl, title, text], i) => {
+    const c = document.createElement("div");
+    c.className = "card";
+    c.style.transitionDelay = (i % 3) * 80 + "ms";
+    c.innerHTML = `<div class="head"><span class="n">#${n}</span><h3></h3></div>
+      <div style="margin-top:6px"><span class="tag ${label[lvl][0]}">${label[lvl][1]}</span></div><p></p>`;
+    c.querySelector("h3").textContent = title;
+    c.querySelector("p").textContent = text;
+    cards.appendChild(c);
+    if (io) io.observe(c); else c.classList.add("seen");
+  });
+
+  playDec();
+})();
+</script>
+</body>
+</html>
