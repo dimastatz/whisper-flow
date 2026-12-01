@@ -1,10 +1,10 @@
 # Performance plan
 
 How to make whisper-flow transcribe faster and serve more sessions per server. Items are ranked
-by expected impact and each one can be its own PR. An animated walkthrough of the same plan is in
-[performance.html](performance.html), and [deck.html](deck.html) is a slide deck that goes through
-each item and why it has the impact it does (open both in a browser; GitHub shows HTML files as
-source).
+by expected impact and each one can be its own PR. An
+[animated walkthrough](https://dimastatz.github.io/whisper-flow/docs/performance/performance.html)
+of the same plan and a [slide deck](https://dimastatz.github.io/whisper-flow/docs/performance/deck.html)
+that goes through each item and why it has the impact it does are on GitHub Pages.
 
 Where the time goes today: almost all of it is Whisper inference, and the streaming loop runs
 inference more often than it needs to. Everything else (WebSocket, JSON, numpy glue) is
