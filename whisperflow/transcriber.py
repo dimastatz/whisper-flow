@@ -22,6 +22,7 @@ from whisperflow import config
 models = {}
 _models_lock = threading.Lock()
 MODELS_DIR = os.path.join(os.path.dirname(__file__), "models")
+DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 
 # transcriptions run here rather than on the default executor, which also serves
 # model loading and other blocking work
@@ -88,9 +89,7 @@ def get_model(file_name: Optional[str] = None) -> ModelPool:
         path = resolve_model_path(name)
         with _models_lock:
             if name not in models:
-                model = whisper.load_model(path).to(
-                    "cuda" if torch.cuda.is_available() else "cpu"
-                )
+                model = whisper.load_model(path).to(DEVICE)
                 models[name] = ModelPool(model, max(1, config.MODEL_REPLICAS))
     return models[name]
 
@@ -122,7 +121,7 @@ def transcribe_pcm_chunks(  # pylint: disable=too-many-arguments
     )
     return model.transcribe(
         arr,
-        fp16=False,
+        fp16=DEVICE == "cuda",  # half precision is fast on GPUs, unsupported on CPU
         language=lang,
         logprob_threshold=log_prob,
         temperature=temperature,
