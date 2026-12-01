@@ -60,7 +60,9 @@ The evaluation metrics for comparing the performance of Whisper Flow are Word Er
 
 The plan for making the server faster, ranked by impact, is in
 [docs/performance/performance.md](docs/performance/performance.md), with an animated walkthrough
-in [docs/performance/performance.html](docs/performance/performance.html) (open it in a browser).
+in [docs/performance/performance.html](docs/performance/performance.html) and a slide deck that
+explains each item's impact in [docs/performance/deck.html](docs/performance/deck.html) (open them
+in a browser).
 
 ```bash
 | Partial | Latency | Result |
@@ -340,3 +342,4 @@ All commands are available through `./run.sh`:
 - [X] Release v1.1 - Bug fixes and implementation of the most requested changes.
 - [X] Release v1.2 - WebSocket control frames (`start`/`flush`/`stop`), per-session model, language and vocabulary prompt, silence endpointing, and a versioned wire protocol ([docs/protocol.md](docs/protocol.md)).
 - [ ] Release v1.3 - Prepare the package for integration with the py-speech package.
+- [ ] Release v2.0 - Performance: a faster inference backend (whisper.cpp / faster-whisper), fp16 on CUDA, an encoder sized to the audio, fewer and cheaper inference calls in the streaming loop, and VAD endpointing. See the ranked plan in [docs/performance/deck.html](docs/performance/deck.html) and [docs/performance/performance.md](docs/performance/performance.md).
