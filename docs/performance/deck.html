@@ -1,0 +1,834 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>whisper-flow performance: ranked by impact</title>
+<!--
+  A self-contained slide deck: no external assets, no build step.
+  Keys: → / Space / PageDown next · ← / PageUp previous · Home / End · N speaker notes · F fullscreen.
+  The written plan with file references is performance.md in this folder.
+-->
+<style>
+html, body { margin: 0; height: 100%; background: #0B0D10; overflow: hidden; }
+* { margin: 0; }
+.viewport { position: fixed; inset: 0; }
+.stage { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 0 0; }
+.stage > section {
+  display: none;
+  position: absolute;
+  left: 0; top: 0;
+  width: 1920px; height: 1080px;
+  overflow: hidden;
+}
+.stage > section.active { display: flex; animation: slide-in 350ms ease both; }
+@keyframes slide-in { from { opacity: 0; } }
+.stage aside { display: none; }
+.stage table { border-collapse: collapse; }
+.stage th, .stage td { padding: 0.35em 0.6em; text-align: left; border-bottom: 2px solid #CFCBC1; vertical-align: top; }
+.stage th { font-weight: 600; }
+
+/* chrome */
+.progress { position: fixed; left: 0; top: 0; height: 4px; background: #E8692E; width: 0; transition: width 300ms ease; z-index: 3; }
+.controls {
+  position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 8px; padding: 6px 8px;
+  background: rgba(21, 25, 31, 0.85); border-radius: 999px; z-index: 3;
+  font: 14px/1 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #F5F4EF;
+  opacity: 0; transition: opacity 250ms ease;
+}
+body.chrome .controls, .controls:focus-within { opacity: 1; }
+.controls button {
+  font: inherit; color: inherit; background: transparent; border: 0; cursor: pointer;
+  padding: 8px 12px; border-radius: 999px;
+}
+.controls button:hover, .controls button:focus-visible { background: rgba(245, 244, 239, 0.15); outline: none; }
+.controls button[aria-pressed="true"] { background: #E8692E; color: #15191F; }
+.controls .count { min-width: 64px; text-align: center; font-variant-numeric: tabular-nums; }
+.notes {
+  display: none; position: fixed; left: 50%; bottom: 72px; transform: translateX(-50%);
+  width: min(900px, calc(100vw - 32px)); max-height: 32vh; overflow: auto; box-sizing: border-box;
+  padding: 16px 20px; border-radius: 12px; background: rgba(21, 25, 31, 0.94); color: #F5F4EF;
+  font: 17px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; z-index: 3;
+}
+body.show-notes .notes { display: block; }
+
+@media (prefers-reduced-motion: reduce) {
+  .stage *, .stage > section.active { animation: none !important; }
+  .progress { transition: none; }
+}
+@media print {
+  @page { size: 1920px 1080px; margin: 0; }
+  html, body { height: auto; overflow: visible; background: none; }
+  .viewport { position: static; }
+  .stage { position: static; transform: none !important; height: auto; }
+  .stage > section { display: flex !important; position: relative; break-after: page; animation: none !important; }
+  .stage * { animation: none !important; }
+  .progress, .controls, .notes { display: none !important; }
+}
+
+/* deck styles */
+:root {
+  --ink: #15191F;
+  --ink-2: #232A33;
+  --paper: #F5F4EF;
+  --paper-2: #E9E7E0;
+  --line: #CFCBC1;
+  --muted: #4A505A;
+  --muted-d: #B9C0CA;
+  --orange: #E8692E;
+  --orange-ink: #B4481A;
+  --orange-soft: #FBE3D6;
+  --blue: #2F6FDB;
+  --blue-ink: #1F4FA8;
+  --blue-soft: #DCE7FB;
+  --blue-d: #7FA8F0;
+}
+
+section {
+  padding: 128px;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
+  font-size: 32px;
+  line-height: 1.35;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  box-sizing: border-box;
+  counter-increment: page;
+}
+
+section.dark { background: var(--ink); color: var(--paper); }
+section.statement { background: var(--orange); color: var(--ink); }
+section.item { padding: 128px 128px 160px; }
+section.framed { padding: 128px 128px 160px; }
+
+h1 { font-size: 120px; font-weight: 600; line-height: 1.05; letter-spacing: -2px; }
+h2 { font-size: 64px; font-weight: 600; line-height: 1.1; letter-spacing: -1px; }
+
+.eyebrow {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: 2px;
+  color: var(--orange-ink);
+}
+.dark .eyebrow { color: var(--orange); }
+.statement .eyebrow { color: var(--ink); }
+
+.lede { font-size: 44px; line-height: 1.25; color: var(--muted); }
+.dark .lede { color: var(--muted-d); }
+.body { font-size: 32px; color: var(--muted); }
+.dark .body { color: var(--muted-d); }
+.small { font-size: 24px; color: var(--muted); }
+.dark .small { color: var(--muted-d); }
+.mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.spacer { flex: 1; }
+
+/* footer band */
+.foot {
+  position: absolute;
+  left: 128px;
+  bottom: 64px;
+  width: 1664px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.foot .fnote { font-size: 24px; color: var(--muted); }
+.dark .foot .fnote { color: var(--muted-d); }
+.pg { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 24px; color: var(--muted); }
+.statement .foot .fnote { color: var(--ink); }
+.statement .pg { color: var(--ink); }
+.dark .pg { color: var(--muted-d); }
+
+/* ranked item slides */
+.cols { display: flex; gap: 64px; flex: 1; margin-top: 12px; }
+.visual {
+  width: 920px;
+  background: var(--paper-2);
+  border-radius: 20px;
+  padding: 40px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.side { width: 680px; display: flex; flex-direction: column; gap: 10px; }
+.score { display: flex; align-items: flex-end; gap: 16px; }
+.score .num { font-size: 120px; font-weight: 700; line-height: 1; color: var(--orange-ink); }
+.score .outof { font-size: 32px; color: var(--muted); padding-bottom: 14px; }
+.side .label {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: 1px;
+  color: var(--muted);
+  margin-top: 18px;
+}
+.side .why { font-size: 32px; }
+.side .who { font-size: 32px; }
+.side .where {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 24px;
+  color: var(--muted);
+  margin-top: 18px;
+}
+
+/* inside a visual */
+.vt {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: 1px;
+  color: var(--muted);
+}
+.vlabel { font-size: 24px; color: var(--ink); }
+.vnote { font-size: 24px; color: var(--muted); }
+.vbig { font-size: 44px; font-weight: 600; line-height: 1.15; }
+.barrow { display: flex; flex-direction: column; gap: 8px; }
+.track { width: 840px; height: 40px; background: var(--paper); border-radius: 8px; overflow: hidden; display: flex; }
+.fill { height: 40px; border-radius: 8px; }
+.fill.o { background: var(--orange); }
+.fill.b { background: var(--blue); }
+.fill.k { background: var(--line); }
+.hatch {
+  height: 40px;
+  border: 2px solid var(--orange);
+  border-radius: 8px;
+  box-sizing: border-box;
+  background: repeating-linear-gradient(45deg, #F2C9B4 0px, #F2C9B4 10px, #F5F4EF 10px, #F5F4EF 20px);
+}
+.scale { width: 840px; display: flex; justify-content: space-between; }
+.scale p { font-size: 24px; color: var(--muted); }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 28px; }
+.legend p { font-size: 24px; color: var(--muted); }
+.code {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 24px;
+  line-height: 1.45;
+  background: var(--ink);
+  color: var(--paper);
+  border-radius: 12px;
+  padding: 20px 24px;
+}
+.code .cm { color: var(--muted-d); }
+.code .hl { color: #F6A27A; }
+
+/* word chips */
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 24px;
+  line-height: 1.3;
+  padding: 2px 12px;
+  border-radius: 8px;
+  border: 2px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+}
+.chip.ok { border-color: var(--blue); background: var(--blue-soft); color: var(--blue-ink); }
+.chip.no { border-color: var(--orange-ink); background: var(--orange-soft); color: var(--orange-ink); }
+.chip.wait { border-style: dashed; color: var(--muted); }
+
+/* cards */
+.cards { display: flex; gap: 32px; }
+.card {
+  flex: 1;
+  background: var(--paper-2);
+  border-radius: 20px;
+  padding: 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.card h3 { font-size: 44px; font-weight: 600; line-height: 1.15; }
+.card .ctitle { font-size: 32px; font-weight: 600; line-height: 1.25; }
+.card .cbody { font-size: 24px; color: var(--muted); }
+.card .cnum { font-size: 72px; font-weight: 700; line-height: 1; color: var(--orange-ink); }
+.card .cnum.zero { color: var(--muted); }
+.card ul { font-size: 32px; padding-left: 36px; display: flex; flex-direction: column; gap: 8px; }
+.statement .card { background: var(--ink); color: var(--paper); }
+.statement .card .cbody { color: var(--muted-d); }
+.statement .card .cnum { color: var(--orange); }
+
+/* ranking chart */
+.rows { display: flex; flex-direction: column; gap: 14px; }
+.rk { display: flex; align-items: center; gap: 24px; }
+.rk .rkn { width: 64px; font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 24px; color: var(--muted); }
+.rk .rkl { width: 600px; font-size: 24px; }
+.rk .rkt { width: 840px; height: 24px; background: var(--paper-2); border-radius: 6px; display: flex; }
+.rk .rkf { height: 24px; border-radius: 6px; }
+.rk .rks { width: 80px; font-size: 24px; font-weight: 600; }
+.tier-h { background: var(--orange); }
+.tier-m { background: var(--blue); }
+.tier-l { background: #8A8F98; }
+
+/* pipeline diagram */
+.pipe { position: relative; width: 1664px; height: 340px; }
+.node {
+  position: absolute;
+  box-sizing: border-box;
+  background: var(--paper-2);
+  border: 2px solid var(--line);
+  border-radius: 16px;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+}
+.node.hot { background: var(--orange-soft); border: 3px solid var(--orange); }
+.node .ntitle { font-size: 32px; font-weight: 600; }
+.node .nsub { font-size: 24px; color: var(--muted); }
+
+/* motion: the plain rule is the finished look */
+@keyframes rise { from { opacity: 0; transform: translateY(24px); } }
+@keyframes fade { from { opacity: 0; } }
+@keyframes grow { from { transform: scaleX(0); } }
+.r { animation: rise 600ms cubic-bezier(.2,.8,.2,1) both; animation-delay: calc(var(--i, 0) * 120ms); }
+.f { animation: fade 600ms ease both; animation-delay: calc(var(--i, 0) * 120ms); }
+.g { transform-origin: left center; animation: grow 900ms cubic-bezier(.2,.8,.2,1) both; animation-delay: calc(var(--i, 0) * 120ms); }
+</style>
+</head>
+<body>
+<div class="viewport">
+<div class="stage" id="stage">
+<section id="cover" class="dark" data-transition="fade">
+<p class="eyebrow r">WHISPER-FLOW · PERFORMANCE PLAN</p>
+<div class="spacer"></div>
+<h1 class="r" style="--i:1">Making whisper-flow faster</h1>
+<p class="lede r" style="--i:2">12 changes ranked by impact, and why each one ranks where it does.</p>
+<div class="cards r" style="--i:3; margin-top:48px; width:1200px;">
+<div class="card" style="background:var(--ink-2);"><p class="cnum" style="color:var(--orange);">4</p><p class="cbody" style="color:var(--muted-d);">high impact</p></div>
+<div class="card" style="background:var(--ink-2);"><p class="cnum" style="color:var(--blue-d);">5</p><p class="cbody" style="color:var(--muted-d);">medium impact</p></div>
+<div class="card" style="background:var(--ink-2);"><p class="cnum" style="color:var(--muted-d);">3</p><p class="cbody" style="color:var(--muted-d);">low impact</p></div>
+</div>
+<p class="small f" style="--i:5; margin-top:24px;">Impact scores are estimates from reading the code, not measurements.</p>
+<aside>This deck walks through the 12 changes in docs/performance/performance.md, ranked by impact alone rather than effort. Each slide gives the score, why it ranks there, and who benefits. The scores are estimates from reading the code; the first thing to build is measurement, so we can check them.</aside>
+</section>
+<section id="where" class="framed" data-transition="fade">
+<p class="eyebrow r">WHERE THE TIME GOES</p>
+<h2 class="r" style="--i:1">Nearly all the time is Whisper inference</h2>
+<div class="pipe">
+<svg class="f" style="--i:4; position:absolute; left:0; top:0; width:1664px; height:340px;" width="1664" height="340" viewBox="0 0 1664 340" aria-label="Audio chunks flow from the client into the window, into Whisper inference, and out as partial results">
+<path d="M300 170 H440 M740 170 H880 M1340 170 H1440" stroke="#CFCBC1" stroke-width="4" fill="none"/>
+<circle cx="300" cy="170" r="8" fill="#2F6FDB"><animateMotion dur="1.2s" begin="0s" repeatCount="indefinite" path="M0 0 H140"/></circle>
+<circle cx="300" cy="170" r="8" fill="#2F6FDB"><animateMotion dur="1.2s" begin="-0.4s" repeatCount="indefinite" path="M0 0 H140"/></circle>
+<circle cx="300" cy="170" r="8" fill="#2F6FDB"><animateMotion dur="1.2s" begin="-0.8s" repeatCount="indefinite" path="M0 0 H140"/></circle>
+<circle cx="740" cy="170" r="12" fill="#2F6FDB"><animateMotion dur="1.6s" begin="0s" repeatCount="indefinite" path="M0 0 H140"/></circle>
+<circle cx="740" cy="170" r="12" fill="#2F6FDB"><animateMotion dur="1.6s" begin="-0.8s" repeatCount="indefinite" path="M0 0 H140"/></circle>
+<circle cx="1340" cy="170" r="10" fill="#B4481A"><animateMotion dur="1.6s" begin="0s" repeatCount="indefinite" path="M0 0 H100"/></circle>
+</svg>
+<div class="node r" style="--i:2; left:0; top:100px; width:300px; height:140px;"><p class="ntitle">Client mic</p><p class="nsub">16 kHz PCM</p></div>
+<div class="node r" style="--i:2; left:440px; top:100px; width:300px; height:140px;"><p class="ntitle">Window</p><p class="nsub mono">Segment.window</p></div>
+<div class="node hot r" style="--i:3; left:880px; top:60px; width:460px; height:220px;"><p class="ntitle" style="font-size:44px;">Whisper inference</p><p class="nsub">nearly all of the server’s time</p></div>
+<div class="node r" style="--i:3; left:1440px; top:100px; width:224px; height:140px;"><p class="ntitle">Results</p><p class="nsub">partials, finals</p></div>
+</div>
+<div class="cards">
+<div class="card r" style="--i:5;"><p class="ctitle">64 ms chunks</p><p class="cbody">Audio arrives from the client in small frames and joins the current window.</p></div>
+<div class="card r" style="--i:6;"><p class="ctitle">Every partial re-runs it</p><p class="cbody">The loop sends the whole current window to Whisper again for each partial result.</p></div>
+<div class="card r" style="--i:7;"><p class="ctitle">The rest is tiny</p><p class="cbody">WebSocket, JSON and numpy glue are negligible next to inference.</p></div>
+</div>
+<div class="foot"><p class="fnote">whisper-flow · performance plan</p><div class="pg"></div></div>
+<aside>The pipeline is simple: the client streams 64 ms PCM chunks, the server appends them to the current window, and the streaming loop sends that window to Whisper over and over to produce partials. Nearly all the server’s time is spent in that one box, so every change that matters either makes inference cheaper or runs it fewer times. Everything around it, the socket, JSON and numpy, is tiny by comparison.</aside>
+</section>
+<section id="ranking" class="framed" data-transition="fade">
+<p class="eyebrow r">THE RANKING AT A GLANCE</p>
+<h2 class="r" style="--i:1">12 changes, scored 0–10 for impact</h2>
+<div class="rows">
+<div class="rk"><p class="rkn">1</p><p class="rkl">Faster inference backend</p><div class="rkt"><div class="rkf tier-h g" style="--i:2; width:840px;"></div></div><p class="rks">10</p></div>
+<div class="rk"><p class="rkn">2</p><p class="rkl">Size the encoder to the audio</p><div class="rkt"><div class="rkf tier-h g" style="--i:3; width:672px;"></div></div><p class="rks">8</p></div>
+<div class="rk"><p class="rkn">3</p><p class="rkl">fp16 on CUDA (NVIDIA only)</p><div class="rkt"><div class="rkf tier-h g" style="--i:4; width:672px;"></div></div><p class="rks">8</p></div>
+<div class="rk"><p class="rkn">4</p><p class="rkl">Reuse the last partial as the final</p><div class="rkt"><div class="rkf tier-h g" style="--i:5; width:588px;"></div></div><p class="rks">7</p></div>
+<div class="rk"><p class="rkn">5</p><p class="rkl">Silero VAD, shorter silence wait</p><div class="rkt"><div class="rkf tier-m g" style="--i:6; width:504px;"></div></div><p class="rks">6</p></div>
+<div class="rk"><p class="rkn">6</p><p class="rkl">Pace re-transcription (shared servers)</p><div class="rkt"><div class="rkf tier-m g" style="--i:7; width:504px;"></div></div><p class="rks">6</p></div>
+<div class="rk"><p class="rkn">7</p><p class="rkl">Greedy decoding</p><div class="rkt"><div class="rkf tier-m g" style="--i:8; width:420px;"></div></div><p class="rks">5</p></div>
+<div class="rk"><p class="rkn">8</p><p class="rkl">Concurrency tuning (shared servers)</p><div class="rkt"><div class="rkf tier-m g" style="--i:9; width:420px;"></div></div><p class="rks">5</p></div>
+<div class="rk"><p class="rkn">9</p><p class="rkl">Distilled and quantized models</p><div class="rkt"><div class="rkf tier-m g" style="--i:10; width:336px;"></div></div><p class="rks">4</p></div>
+<div class="rk"><p class="rkn">10</p><p class="rkl">Preload and warm up</p><div class="rkt"><div class="rkf tier-l g" style="--i:11; width:252px;"></div></div><p class="rks">3</p></div>
+<div class="rk"><p class="rkn">11</p><p class="rkl">Slim results</p><div class="rkt"><div class="rkf tier-l g" style="--i:12; width:168px;"></div></div><p class="rks">2</p></div>
+<div class="rk"><p class="rkn">12</p><p class="rkl">Small CPU cleanups</p><div class="rkt"><div class="rkf tier-l g" style="--i:13; width:84px;"></div></div><p class="rks">1</p></div>
+</div>
+<p class="small f" style="--i:14;">Orange: high · blue: medium · grey: low. Scores marked NVIDIA-only or shared-server apply only there.</p>
+<div class="foot"><p class="fnote">Estimates from reading the code, not measurements</p><div class="pg"></div></div>
+<aside>Here is the whole list ranked by impact alone, ignoring effort. Four items are high impact: they either make every inference cheaper or remove an inference users wait on. Three of the scores are conditional: fp16 only matters on NVIDIA, and pacing and concurrency tuning only matter when several sessions share a server. The next slides go through each one.</aside>
+</section>
+<section id="measure" class="framed" data-transition="fade">
+<p class="eyebrow r">BEFORE ANYTHING ELSE · STEP 0</p>
+<h2 class="r" style="--i:1">Measure first, so every change can prove itself</h2>
+<div class="cards" style="margin-top:24px;">
+<div class="card r" style="--i:2;"><p class="ctitle">Time per inference call</p><p class="cbody">With the window length it covered, giving the real-time factor.</p></div>
+<div class="card r" style="--i:3;"><p class="ctitle">End of speech → final</p><p class="cbody">The wait users feel after they stop talking.</p></div>
+<div class="card r" style="--i:4;"><p class="ctitle">Wait for a free model copy</p><p class="cbody">Time spent in ModelPool.acquire() when sessions share a model.</p></div>
+<div class="card r" style="--i:5;"><p class="ctitle">Calls per utterance</p><p class="cbody">How many inferences one utterance costs, and how many saw only silence.</p></div>
+</div>
+<div class="spacer"></div>
+<div class="score f" style="--i:7;"><p class="num" style="color:var(--muted);">0</p><p class="outof">/ 10 impact on its own: it speeds nothing up, but it’s how you check every score in this deck.</p></div>
+<p class="small f" style="--i:8;">Report these from <span class="mono">./run.sh -benchmark</span>, next to WER on LibriSpeech, before and after each change.</p>
+<div class="foot"><p class="fnote">Also closes the open “logging and metrics” item in improvements.md</p><div class="pg"></div></div>
+<aside>Step 0 has no impact by itself, which is exactly why it goes first: every score in this deck is an estimate from reading the code. Four numbers are enough: time per inference call with the window length, the time from end of speech to the final, how long calls wait for a free model copy, and how many calls an utterance costs. Put them in the existing benchmark next to WER so each change has a before and after.</aside>
+</section>
+<section id="r01" class="item" data-transition="fade">
+<p class="eyebrow r">RANK 1 OF 12 · PLAN ITEM #1</p>
+<h2 class="r" style="--i:1">A faster inference backend</h2>
+<div class="cols">
+<div class="visual r" style="--i:2;">
+<p class="vt">TIME PER INFERENCE CALL (ILLUSTRATIVE)</p>
+<div class="barrow"><p class="vlabel">openai-whisper · PyTorch · CPU fp32 (a Mac today)</p><div class="track"><div class="fill o g" style="--i:4; width:840px;"></div></div></div>
+<div class="barrow"><p class="vlabel">whisper.cpp · Apple GPU via Metal · quantized</p><div class="track"><div class="fill b g" style="--i:6; width:250px;"></div></div></div>
+<div class="barrow"><p class="vlabel">faster-whisper · CUDA fp16, or int8 on CPU</p><div class="track"><div class="fill b g" style="--i:7; width:290px;"></div></div></div>
+<p class="vnote f" style="--i:9;">With no CUDA, today’s code runs on the CPU at full 32-bit precision, so on a Mac the GPU sits idle. Bar lengths are illustrative, not measured.</p>
+</div>
+<div class="side">
+<div class="score r" style="--i:3;"><p class="num">10</p><p class="outof">/ 10 impact</p></div>
+<h3 class="label f" style="--i:4;">WHY IT RANKS HERE</h3>
+<p class="why f" style="--i:4;">Every inference call, partial and final, gets several times faster. No other change touches every call.</p>
+<h3 class="label f" style="--i:5;">WHO BENEFITS</h3>
+<p class="who f" style="--i:5;">Everyone; most of all Macs, which run on the CPU today.</p>
+<p class="where f" style="--i:6;">transcriber.py:91 · get_model, transcribe</p>
+</div>
+</div>
+<div class="foot"><p class="fnote">Estimates from reading the code, not measurements</p><div class="pg"></div></div>
+<aside>This is the biggest win because inference is nearly all of the server’s time and every partial and every final goes through it. Today whisper-flow runs openai-whisper on PyTorch, on CUDA if there is one and otherwise on the CPU in fp32, which is what a Mac does. whisper.cpp runs on the Apple GPU through Metal with quantized models; faster-whisper uses CTranslate2 with fp16 on NVIDIA and int8 on CPU. Keep PyTorch as the fallback behind a backend setting. The things to get right are word timestamps, which the commit logic needs, the model file formats listed in /ready, and mapping the temperature and log-probability options. Bar lengths are illustrative.</aside>
+</section>
+<section id="r02" class="item" data-transition="fade">
+<p class="eyebrow r">RANK 2 OF 12 · PLAN ITEM #3</p>
+<h2 class="r" style="--i:1">Size the encoder to the audio</h2>
+<div class="cols">
+<div class="visual r" style="--i:2;">
+<p class="vt">A 2.5-SECOND WINDOW</p>
+<div class="barrow"><p class="vlabel">Today: encoder input padded to 30 s</p><div class="track"><div class="fill b" style="width:70px;"></div><div class="hatch f" style="--i:4; width:770px;"></div></div></div>
+<div class="barrow"><p class="vlabel">With audio_ctx: about 3 s</p><div class="track"><div class="fill b g" style="--i:7; width:84px;"></div></div></div>
+<div class="scale"><p>0 s</p><p>10 s</p><p>20 s</p><p>30 s</p></div>
+<p class="vbig f" style="--i:9; margin-top:12px;">30 s → about 3 s of encoder input</p>
+<p class="vnote f" style="--i:10;">Encoder cost grows with its input length. Check WER on very short windows: too small a context can drop words.</p>
+</div>
+<div class="side">
+<div class="score r" style="--i:3;"><p class="num">8</p><p class="outof">/ 10 impact</p></div>
+<h3 class="label f" style="--i:4;">WHY IT RANKS HERE</h3>
+<p class="why f" style="--i:4;">Short windows stop costing as much as 30-second ones, and most partials are short. It needs whisper.cpp (#1).</p>
+<h3 class="label f" style="--i:5;">WHO BENEFITS</h3>
+<p class="who f" style="--i:5;">Everyone on the whisper.cpp backend.</p>
+<p class="where f" style="--i:6;">whisper.cpp audio_ctx · set from the window length</p>
+</div>
+</div>
+<div class="foot"><p class="fnote">Estimates from reading the code, not measurements</p><div class="pg"></div></div>
+<aside>Whisper’s encoder always works on 30 seconds of input. A 2.5-second partial is padded with 27.5 seconds of silence and costs as much encoder time as a full window. Because the commit scheme keeps the uncommitted window short, most partials are a few seconds long, so this padding is a large share of the work. whisper.cpp exposes audio_ctx to shrink the encoder context to the real audio plus a margin. It ranks just below the backend because it depends on it, and it needs a WER check on very short windows.</aside>
+</section>
+<section id="r03" class="item" data-transition="fade">
+<p class="eyebrow r">RANK 3 OF 12 · PLAN ITEM #2</p>
+<h2 class="r" style="--i:1">fp16 on CUDA</h2>
+<div class="cols">
+<div class="visual r" style="--i:2;">
+<p class="vt">A ONE-LINE CHANGE</p>
+<p class="code f" style="--i:4;"><span class="cm"># transcriber.py:125, today</span><br>fp16=False<br><span class="cm"># the change</span><br><span class="hl">fp16 = device == "cuda"</span></p>
+<div class="cards" style="margin-top:12px;">
+<div class="card r" style="--i:6; background:var(--paper);"><p class="ctitle">NVIDIA GPU</p><p class="cnum">8</p><p class="cbody">Half-precision math: typically close to 2× faster per call.</p></div>
+<div class="card r" style="--i:7; background:var(--paper);"><p class="ctitle">Mac or CPU only</p><p class="cnum zero">0</p><p class="cbody">No CUDA, so the setting is never used.</p></div>
+</div>
+</div>
+<div class="side">
+<div class="score r" style="--i:3;"><p class="num">8</p><p class="outof">/ 10 on NVIDIA, 0 on a Mac</p></div>
+<h3 class="label f" style="--i:4;">WHY IT RANKS HERE</h3>
+<p class="why f" style="--i:4;">A large gain per call for a one-line change, but only where there is an NVIDIA GPU.</p>
+<h3 class="label f" style="--i:5;">WHO BENEFITS</h3>
+<p class="who f" style="--i:5;">NVIDIA servers only.</p>
+<p class="where f" style="--i:6;">transcriber.py:125 · fp16=False</p>
+</div>
+</div>
+<div class="foot"><p class="fnote">Estimates from reading the code, not measurements</p><div class="pg"></div></div>
+<aside>fp16 is hardcoded to False, so even NVIDIA GPUs run Whisper in 32-bit. Turning on half precision when the device is CUDA typically makes each call close to twice as fast, for a one-line change. That is why it scores 8 on NVIDIA. On a Mac or any CPU-only machine there is no CUDA, so it does nothing, which is why it ranks below the backend and encoder changes overall.</aside>
+</section>
+<section id="r04" class="item" data-transition="fade">
+<p class="eyebrow r">RANK 4 OF 12 · PLAN ITEM #4</p>
+<h2 class="r" style="--i:1">Reuse the last partial as the final</h2>
+<div class="cols">
+<div class="visual r" style="--i:2;">
+<p class="vt">ONE UTTERANCE THAT ENDS BY SILENCE (ILLUSTRATIVE)</p>
+<div class="barrow"><p class="vlabel">Today</p>
+<svg class="f" style="--i:4;" width="840" height="56" viewBox="0 0 840 56" aria-label="Today: speech, then 600 ms of silence, then one more full inference pass, then the final"><rect x="0" y="12" width="840" height="32" rx="6" fill="#F5F4EF"/><rect x="50" y="12" width="521" height="32" rx="4" fill="#15191F"/><rect x="571" y="12" width="101" height="32" rx="4" fill="#CFCBC1"/><rect x="672" y="12" width="67" height="32" rx="4" fill="#E8692E"/><rect x="739" y="2" width="10" height="52" rx="3" fill="#2F6FDB"/></svg>
+</div>
+<div class="barrow"><p class="vlabel">After #4</p>
+<svg class="f" style="--i:7;" width="840" height="56" viewBox="0 0 840 56" aria-label="After: speech, then 600 ms of silence, then the final at once"><rect x="0" y="12" width="840" height="32" rx="6" fill="#F5F4EF"/><rect x="50" y="12" width="521" height="32" rx="4" fill="#15191F"/><rect x="571" y="12" width="101" height="32" rx="4" fill="#CFCBC1"/><rect x="672" y="2" width="10" height="52" rx="3" fill="#2F6FDB"/></svg>
+</div>
+<div class="legend f" style="--i:8;"><p>Black: speech</p><p>Grey: 600 ms silence</p><p>Orange: extra full pass</p><p>Blue bar: final arrives</p></div>
+<div class="cards f" style="--i:9; margin-top:8px;">
+<div class="card" style="background:var(--paper);"><p class="ctitle">Today</p><p class="cbody">Final = silence wait + one more inference</p></div>
+<div class="card" style="background:var(--paper);"><p class="ctitle">After #4</p><p class="cbody">Final = silence wait only</p></div>
+</div>
+</div>
+<div class="side">
+<div class="score r" style="--i:3;"><p class="num">7</p><p class="outof">/ 10 impact</p></div>
+<h3 class="label f" style="--i:4;">WHY IT RANKS HERE</h3>
+<p class="why f" style="--i:4;">It removes one full inference from the end of every utterance: the wait after you stop talking, which users feel most.</p>
+<h3 class="label f" style="--i:5;">WHO BENEFITS</h3>
+<p class="who f" style="--i:5;">Everyone.</p>
+<p class="where f" style="--i:6;">streaming.py:220 · close_segment</p>
+</div>
+</div>
+<div class="foot"><p class="fnote">Estimates from reading the code, not measurements</p><div class="pg"></div></div>
+<aside>When a segment ends by silence, close_segment transcribes the whole window one more time to produce the final. But if every chunk that arrived since the last partial was silent, that partial already covers all the speech, so the extra pass changes nothing except adding its own duration to the wait. Track whether any non-silent audio arrived after the last inference; if not, send the last partial as the final. It only scores 7 because it saves one inference per utterance rather than speeding up all of them, but it is exactly the wait users notice, and it is a small change in one file.</aside>
+</section>
+<section id="r05" class="item" data-transition="fade">
+<p class="eyebrow r">RANK 5 OF 12 · PLAN ITEM #7</p>
+<h2 class="r" style="--i:1">A real voice-activity detector</h2>
+<div class="cols">
+<div class="visual r" style="--i:2;">
+<p class="vt">SPEECH, THEN NOISE JUST ABOVE THE THRESHOLD</p>
+<div style="position:relative; width:840px; height:244px;">
+<p class="vlabel" style="position:absolute; left:20px; top:0; width:400px;">speech</p>
+<p class="vlabel" style="position:absolute; left:470px; top:0; width:370px;">background noise</p>
+<svg class="f" style="--i:4; position:absolute; left:0; top:44px; width:840px; height:200px;" width="840" height="200" viewBox="0 0 840 200" aria-label="A waveform: loud speech, then background noise whose level stays just above the dashed volume threshold. A blue line marks where a VAD model sees speech end."><path d="M20 46V154M27 54V146M34 29V171M41 58V142M48 35V165M55 44V156M62 59V141M69 37V163M76 60V140M83 40V160M90 59V141M97 57V143M104 41V159M111 21V179M118 56V144M125 51V149M132 31V169M139 15V185M146 33V167M153 42V158M160 13V187M167 60V140M174 19V181M181 48V152M188 55V145M195 56V144M202 47V153M209 21V179M216 53V147M223 33V167M230 30V170M237 43V157M244 35V165M251 59V141M258 59V141M265 52V148M272 28V172M279 41V159M286 46V154M293 33V167M300 39V161M307 47V153M314 22V178M321 27V173M328 50V150M335 33V167M342 36V164M349 18V182M356 26V174M363 48V152M370 13V187M377 56V144M384 41V159M391 24V176M398 54V146M405 38V162M412 60V140M419 29V171M426 24V176M433 33V167" stroke="#15191F" stroke-width="4" stroke-linecap="round" fill="none"/><path d="M440 57V143M447 64V136M454 59V141M461 60V140M468 61V139M475 62V138M482 58V142M489 57V143M496 62V138M503 60V140M510 66V134M517 59V141M524 60V140M531 56V144M538 58V142M545 64V136M552 63V137M559 60V140M566 67V133M573 62V138M580 65V135M587 66V134M594 66V134M601 59V141M608 66V134M615 64V136M622 63V137M629 57V143M636 66V134M643 62V138M650 61V139M657 57V143M664 58V142M671 57V143M678 64V136M685 62V138M692 63V137M699 57V143M706 56V144M713 65V135M720 65V135M727 64V136M734 64V136M741 62V138M748 61V139M755 64V136M762 67V133M769 62V138M776 63V137M783 61V139M790 57V143M797 59V141M804 61V139M811 60V140M818 60V140" stroke="#E8692E" stroke-width="4" stroke-linecap="round" fill="none"/><path d="M0 70H840M0 130H840" stroke="#4A505A" stroke-width="2" stroke-dasharray="8 8" fill="none"/><path d="M450 0V200" stroke="#2F6FDB" stroke-width="4" fill="none"/></svg>
+</div>
+<p class="vnote f" style="--i:5;">Dashed: the volume threshold (500). Blue line: where a VAD model sees speech end.</p>
+<p class="vlabel f" style="--i:6;"><b>Volume threshold:</b> the noise never counts as silence, so the window grows toward the 64 s cap and each partial gets slower.</p>
+<p class="vlabel f" style="--i:7;"><b>VAD model:</b> the segment ends at the blue line, and a shorter silence wait becomes safe.</p>
+</div>
+<div class="side">
+<div class="score r" style="--i:3;"><p class="num">6</p><p class="outof">/ 10 impact</p></div>
+<h3 class="label f" style="--i:4;">WHY IT RANKS HERE</h3>
+<p class="why f" style="--i:4;">It removes the worst case, where noise keeps a segment open and every partial slows down, and it lets finals come sooner.</p>
+<h3 class="label f" style="--i:5;">WHO BENEFITS</h3>
+<p class="who f" style="--i:5;">Noisy rooms most; everyone a little.</p>
+<p class="where f" style="--i:6;">streaming.py:70 · is_silent · WF_SILENCE_MS</p>
+</div>
+</div>
+<div class="foot"><p class="fnote">Estimates from reading the code, not measurements</p><div class="pg"></div></div>
+<aside>Endpointing today is a fixed volume threshold of 500 with 600 ms of silence. If the background noise sits just above that threshold, the server never sees silence, so the segment never closes by silence, the window grows toward the 1000-chunk cap of about 64 seconds, and every partial re-transcribes a longer and longer window. A small VAD model such as Silero, which is fast on CPU, tells speech from noise. That removes the worst case and makes it safe to shorten WF_SILENCE_MS to around 300 to 400 ms, so finals arrive sooner for everyone. It ranks in the middle because the big gain only shows in noisy rooms.</aside>
+</section>
+<section id="r06" class="item" data-transition="fade">
+<p class="eyebrow r">RANK 6 OF 12 · PLAN ITEM #6</p>
+<h2 class="r" style="--i:1">Pace re-transcription</h2>
+<div class="cols">
+<div class="visual r" style="--i:2;">
+<p class="vt">ONE UTTERANCE (ILLUSTRATIVE)</p>
+<div class="barrow"><p class="vlabel">Audio</p>
+<svg class="f" style="--i:3;" width="840" height="40" viewBox="0 0 840 40" aria-label="Audio: speech from 0.3 to 3.4 seconds, then silence"><rect x="0" y="6" width="840" height="28" rx="6" fill="#CFCBC1"/><rect x="50" y="6" width="521" height="28" rx="4" fill="#15191F"/></svg>
+</div>
+<div class="barrow"><p class="vlabel">Today: a call on every loop tick</p>
+<svg class="f" style="--i:5;" width="840" height="40" viewBox="0 0 840 40" aria-label="Today: 18 back-to-back inference calls, the last 3 on silence only"><rect x="0" y="6" width="840" height="28" rx="6" fill="#F5F4EF"/><rect x="67.2" y="6" width="33.6" height="28" rx="3" fill="#2F6FDB"/><rect x="102.5" y="6" width="33.6" height="28" rx="3" fill="#2F6FDB"/><rect x="137.8" y="6" width="33.6" height="28" rx="3" fill="#2F6FDB"/><rect x="173.0" y="6" width="33.6" height="28" rx="3" fill="#2F6FDB"/><rect x="208.3" y="6" width="33.6" height="28" rx="3" fill="#2F6FDB"/><rect x="243.6" y="6" width="33.6" height="28" rx="3" fill="#2F6FDB"/><rect x="278.9" y="6" width="33.6" height="28" rx="3" fill="#2F6FDB"/><rect x="314.2" y="6" width="33.6" height="28" rx="3" fill="#2F6FDB"/><rect x="349.4" y="6" width="33.6" height="28" rx="3" fill="#2F6FDB"/><rect x="384.7" y="6" width="33.6" height="28" rx="3" fill="#2F6FDB"/><rect x="420.0" y="6" width="33.6" height="28" rx="3" fill="#2F6FDB"/><rect x="455.3" y="6" width="33.6" height="28" rx="3" fill="#2F6FDB"/><rect x="490.6" y="6" width="33.6" height="28" rx="3" fill="#2F6FDB"/><rect x="525.8" y="6" width="33.6" height="28" rx="3" fill="#2F6FDB"/><rect x="561.1" y="6" width="33.6" height="28" rx="3" fill="#2F6FDB"/><rect x="596.4" y="6" width="33.6" height="28" rx="3" fill="#E8692E"/><rect x="631.7" y="6" width="33.6" height="28" rx="3" fill="#E8692E"/><rect x="667.0" y="6" width="33.6" height="28" rx="3" fill="#E8692E"/></svg>
+</div>
+<div class="barrow"><p class="vlabel">Paced: after 250 ms+ of new audio, none on silence</p>
+<svg class="f" style="--i:7;" width="840" height="40" viewBox="0 0 840 40" aria-label="Paced: 10 inference calls, none on silence"><rect x="0" y="6" width="840" height="28" rx="6" fill="#F5F4EF"/><rect x="92.4" y="6" width="33.6" height="28" rx="3" fill="#2F6FDB"/><rect x="142.8" y="6" width="33.6" height="28" rx="3" fill="#2F6FDB"/><rect x="193.2" y="6" width="33.6" height="28" rx="3" fill="#2F6FDB"/><rect x="243.6" y="6" width="33.6" height="28" rx="3" fill="#2F6FDB"/><rect x="294.0" y="6" width="33.6" height="28" rx="3" fill="#2F6FDB"/><rect x="344.4" y="6" width="33.6" height="28" rx="3" fill="#2F6FDB"/><rect x="394.8" y="6" width="33.6" height="28" rx="3" fill="#2F6FDB"/><rect x="445.2" y="6" width="33.6" height="28" rx="3" fill="#2F6FDB"/><rect x="495.6" y="6" width="33.6" height="28" rx="3" fill="#2F6FDB"/><rect x="579.6" y="6" width="33.6" height="28" rx="3" fill="#2F6FDB"/></svg>
+</div>
+<div class="legend f" style="--i:8;"><p>Blue: useful call</p><p>Orange: call that saw only silence</p></div>
+<div class="cards f" style="--i:9;">
+<div class="card" style="background:var(--paper);"><p class="ctitle">18 → 10 calls</p><p class="cbody">for the same utterance</p></div>
+<div class="card" style="background:var(--paper);"><p class="ctitle">3 → 0 on silence</p><p class="cbody">so the model is free for other sessions</p></div>
+</div>
+</div>
+<div class="side">
+<div class="score r" style="--i:3;"><p class="num">6</p><p class="outof">/ 10 shared servers, 2 one user</p></div>
+<h3 class="label f" style="--i:4;">WHY IT RANKS HERE</h3>
+<p class="why f" style="--i:4;">One speaking session keeps the model busy nonstop, so other sessions wait behind it. Pacing frees the model between useful calls.</p>
+<h3 class="label f" style="--i:5;">WHO BENEFITS</h3>
+<p class="who f" style="--i:5;">Shared servers with several sessions.</p>
+<p class="where f" style="--i:6;">streaming.py:243-264 · the transcribe loop</p>
+</div>
+</div>
+<div class="foot"><p class="fnote">Estimates from reading the code, not measurements</p><div class="pg"></div></div>
+<aside>The loop sleeps 10 ms and then transcribes the window again, whether or not any new audio arrived, and it keeps going while only silence comes in. With one user that mostly just burns compute. On a shared server it matters: sessions take turns on the same model copy, so one talker keeps everyone else waiting. Transcribe only after a minimum amount of new audio, such as 250 ms, skip calls when everything new is silence, and let silence detection close the segment. It scores 6 for shared servers and only 2 for a single user, whose latency barely changes. The call counts here are illustrative.</aside>
+</section>
+<section id="r07" class="item" data-transition="fade">
+<p class="eyebrow r">RANK 7 OF 12 · PLAN ITEM #5</p>
+<h2 class="r" style="--i:1">Greedy decoding</h2>
+<div class="cols">
+<div class="visual r" style="--i:2;">
+<p class="vt">SAMPLING · TEMPERATURE 0.1 (TODAY)</p>
+<div class="f" style="--i:4; display:flex; flex-direction:column; gap:8px;">
+<div style="display:flex; gap:16px; align-items:center;"><p class="vnote mono" style="width:64px;">N</p><div class="chips"><p class="chip ok">add</p><p class="chip no">a</p><p class="chip wait">test</p><p class="chip wait">for</p><p class="chip wait">the</p><p class="chip wait">commit</p><p class="chip wait">margin</p></div></div>
+<div style="display:flex; gap:16px; align-items:center;"><p class="vnote mono" style="width:64px;">N+1</p><div class="chips"><p class="chip ok">add</p><p class="chip no">the</p><p class="chip wait">test</p><p class="chip wait">for</p><p class="chip wait">a</p><p class="chip wait">commit</p><p class="chip wait">margin</p><p class="chip wait">setting</p></div></div>
+<p class="vlabel">Committed: <b>add</b></p>
+</div>
+<p class="vt" style="margin-top:12px;">GREEDY · TEMPERATURE 0.0</p>
+<div class="f" style="--i:7; display:flex; flex-direction:column; gap:8px;">
+<div style="display:flex; gap:16px; align-items:center;"><p class="vnote mono" style="width:64px;">N</p><div class="chips"><p class="chip ok">add</p><p class="chip ok">a</p><p class="chip ok">test</p><p class="chip ok">for</p><p class="chip ok">the</p><p class="chip ok">commit</p><p class="chip wait">margin</p></div></div>
+<div style="display:flex; gap:16px; align-items:center;"><p class="vnote mono" style="width:64px;">N+1</p><div class="chips"><p class="chip ok">add</p><p class="chip ok">a</p><p class="chip ok">test</p><p class="chip ok">for</p><p class="chip ok">the</p><p class="chip ok">commit</p><p class="chip wait">margin</p><p class="chip wait">setting</p></div></div>
+<p class="vlabel">Committed: <b>add a test for the commit</b></p>
+</div>
+<p class="vnote f" style="--i:9;">Blue: agreed and committed. Orange: first difference. Dashed: waits, after a difference or inside the commit margin.</p>
+</div>
+<div class="side">
+<div class="score r" style="--i:3;"><p class="num">5</p><p class="outof">/ 10 impact</p></div>
+<h3 class="label f" style="--i:4;">WHY IT RANKS HERE</h3>
+<p class="why f" style="--i:4;">Sampling can word the same audio differently, so partials disagree. Greedy partials agree sooner: words commit, windows shrink, segments close.</p>
+<h3 class="label f" style="--i:5;">WHO BENEFITS</h3>
+<p class="who f" style="--i:5;">Everyone.</p>
+<p class="where f" style="--i:6;">transcriber.py:102 · temperature=0.1</p>
+</div>
+</div>
+<div class="foot"><p class="fnote">Estimates from reading the code, not measurements</p><div class="pg"></div></div>
+<aside>Words are committed, and their audio dropped from the window, only when two consecutive partials agree on them, outside the commit margin. The “same text twice” rule that closes a segment also needs agreement. With temperature 0.1 Whisper samples, so the same audio can come back worded differently: here the partials differ at word two, so only “add” commits and the window stays long. Greedy decoding gives the same words for the same audio, so six words commit at once. Use temperature 0 with a fallback to 0.2 and 0.4 when decoding fails. It is a one-line change; the gain is indirect, fewer cycles rather than faster calls, which is why it is a 5.</aside>
+</section>
+<section id="r08" class="item" data-transition="fade">
+<p class="eyebrow r">RANK 8 OF 12 · PLAN ITEM #9</p>
+<h2 class="r" style="--i:1">Concurrency tuning</h2>
+<div class="cols">
+<div class="visual r" style="--i:2;">
+<p class="vt">8 CPU CORES, 2 MODEL COPIES (A AND B)</p>
+<p class="vlabel">Today: each copy starts a thread per core</p>
+<div class="f" style="--i:4; display:flex; gap:12px;">
+<div style="width:92px; background:var(--paper); border:2px solid var(--line); border-radius:10px; padding:8px; box-sizing:border-box; display:flex; flex-direction:column; gap:6px;"><p class="chip ok" style="text-align:center;">A</p><p class="chip no" style="text-align:center;">B</p></div>
+<div style="width:92px; background:var(--paper); border:2px solid var(--line); border-radius:10px; padding:8px; box-sizing:border-box; display:flex; flex-direction:column; gap:6px;"><p class="chip ok" style="text-align:center;">A</p><p class="chip no" style="text-align:center;">B</p></div>
+<div style="width:92px; background:var(--paper); border:2px solid var(--line); border-radius:10px; padding:8px; box-sizing:border-box; display:flex; flex-direction:column; gap:6px;"><p class="chip ok" style="text-align:center;">A</p><p class="chip no" style="text-align:center;">B</p></div>
+<div style="width:92px; background:var(--paper); border:2px solid var(--line); border-radius:10px; padding:8px; box-sizing:border-box; display:flex; flex-direction:column; gap:6px;"><p class="chip ok" style="text-align:center;">A</p><p class="chip no" style="text-align:center;">B</p></div>
+<div style="width:92px; background:var(--paper); border:2px solid var(--line); border-radius:10px; padding:8px; box-sizing:border-box; display:flex; flex-direction:column; gap:6px;"><p class="chip ok" style="text-align:center;">A</p><p class="chip no" style="text-align:center;">B</p></div>
+<div style="width:92px; background:var(--paper); border:2px solid var(--line); border-radius:10px; padding:8px; box-sizing:border-box; display:flex; flex-direction:column; gap:6px;"><p class="chip ok" style="text-align:center;">A</p><p class="chip no" style="text-align:center;">B</p></div>
+<div style="width:92px; background:var(--paper); border:2px solid var(--line); border-radius:10px; padding:8px; box-sizing:border-box; display:flex; flex-direction:column; gap:6px;"><p class="chip ok" style="text-align:center;">A</p><p class="chip no" style="text-align:center;">B</p></div>
+<div style="width:92px; background:var(--paper); border:2px solid var(--line); border-radius:10px; padding:8px; box-sizing:border-box; display:flex; flex-direction:column; gap:6px;"><p class="chip ok" style="text-align:center;">A</p><p class="chip no" style="text-align:center;">B</p></div>
+</div>
+<p class="vnote f" style="--i:5;">16 threads on 8 cores: they take turns and slow each other down.</p>
+<p class="vlabel" style="margin-top:12px;">With 4 threads per copy</p>
+<div class="f" style="--i:7; display:flex; gap:12px;">
+<div style="width:92px; background:var(--paper); border:2px solid var(--line); border-radius:10px; padding:8px; box-sizing:border-box;"><p class="chip ok" style="text-align:center;">A</p></div>
+<div style="width:92px; background:var(--paper); border:2px solid var(--line); border-radius:10px; padding:8px; box-sizing:border-box;"><p class="chip ok" style="text-align:center;">A</p></div>
+<div style="width:92px; background:var(--paper); border:2px solid var(--line); border-radius:10px; padding:8px; box-sizing:border-box;"><p class="chip ok" style="text-align:center;">A</p></div>
+<div style="width:92px; background:var(--paper); border:2px solid var(--line); border-radius:10px; padding:8px; box-sizing:border-box;"><p class="chip ok" style="text-align:center;">A</p></div>
+<div style="width:92px; background:var(--paper); border:2px solid var(--line); border-radius:10px; padding:8px; box-sizing:border-box;"><p class="chip no" style="text-align:center;">B</p></div>
+<div style="width:92px; background:var(--paper); border:2px solid var(--line); border-radius:10px; padding:8px; box-sizing:border-box;"><p class="chip no" style="text-align:center;">B</p></div>
+<div style="width:92px; background:var(--paper); border:2px solid var(--line); border-radius:10px; padding:8px; box-sizing:border-box;"><p class="chip no" style="text-align:center;">B</p></div>
+<div style="width:92px; background:var(--paper); border:2px solid var(--line); border-radius:10px; padding:8px; box-sizing:border-box;"><p class="chip no" style="text-align:center;">B</p></div>
+</div>
+<p class="vnote f" style="--i:8;">8 threads on 8 cores, one each. On a GPU, batch several sessions into one pass instead.</p>
+</div>
+<div class="side">
+<div class="score r" style="--i:3;"><p class="num">5</p><p class="outof">/ 10 shared servers, 0 one user</p></div>
+<h3 class="label f" style="--i:4;">WHY IT RANKS HERE</h3>
+<p class="why f" style="--i:4;">Several model copies on one CPU each try to use every core and fight over them. It only matters once sessions run at the same time.</p>
+<h3 class="label f" style="--i:5;">WHO BENEFITS</h3>
+<p class="who f" style="--i:5;">Shared servers.</p>
+<p class="where f" style="--i:6;">transcriber.py:31-55 · ModelPool</p>
+</div>
+</div>
+<div class="foot"><p class="fnote">Estimates from reading the code, not measurements</p><div class="pg"></div></div>
+<aside>By default there is one model copy and eight worker threads, so sessions take turns on that one copy. Adding copies with WF_MODEL_REPLICAS helps only if they don’t fight: each PyTorch copy uses every core by default, so two copies on an eight-core machine run sixteen threads that keep interrupting each other. Set the thread count to cores divided by copies. On a GPU, batching windows from several sessions into one forward pass uses the device better than more copies. A single user never runs two calls at once, so for them this is a zero.</aside>
+</section>
+<section id="r09" class="item" data-transition="fade">
+<p class="eyebrow r">RANK 9 OF 12 · PLAN ITEM #8</p>
+<h2 class="r" style="--i:1">Distilled and quantized models</h2>
+<div class="cols">
+<div class="visual r" style="--i:2;">
+<p class="vt">WHAT EACH CHOICE TRADES</p>
+<table class="f" style="--i:4; width:840px; font-size:24px; color:var(--ink);">
+<tr><th style="width:38%;">Model</th><th style="width:30%;">Speed</th><th style="width:32%;">Accuracy</th></tr>
+<tr><td>tiny.en (default)</td><td>fastest</td><td>roughest, esp. on code identifiers</td></tr>
+<tr><td>small, medium</td><td>much slower</td><td>better</td></tr>
+<tr><td>distil-small.en, distil-large-v3</td><td>faster than the originals</td><td>close to the originals</td></tr>
+<tr><td>int8 / q5 quantized</td><td>faster on CPU, less memory</td><td>small cost</td></tr>
+</table>
+<p class="vnote f" style="--i:7; margin-top:8px;">Quantized variants come with the backends from #1: ggml files for whisper.cpp, CTranslate2 models for faster-whisper.</p>
+</div>
+<div class="side">
+<div class="score r" style="--i:3;"><p class="num">4</p><p class="outof">/ 10 impact</p></div>
+<h3 class="label f" style="--i:4;">WHY IT RANKS HERE</h3>
+<p class="why f" style="--i:4;">A big win for users who move up from tiny.en for accuracy, and nothing for the default setup, which already uses the fastest model.</p>
+<h3 class="label f" style="--i:5;">WHO BENEFITS</h3>
+<p class="who f" style="--i:5;">Users on bigger models.</p>
+<p class="where f" style="--i:6;">whisperflow/models · WF_MODEL</p>
+</div>
+</div>
+<div class="foot"><p class="fnote">Estimates from reading the code, not measurements</p><div class="pg"></div></div>
+<aside>The default model is tiny.en, which is already the fastest, so for the default setup this changes nothing. But tiny.en is rough on code identifiers, and users who switch to small or medium for accuracy pay a lot per call. Distilled models such as distil-small.en and distil-large-v3 keep most of the originals’ accuracy with a much faster decoder, and quantized variants cut memory and CPU time. That makes it a big win for some users and none for others, which averages out to a 4.</aside>
+</section>
+<section id="r10" class="item" data-transition="fade">
+<p class="eyebrow r">RANK 10 OF 12 · PLAN ITEM #10</p>
+<h2 class="r" style="--i:1">Preload and warm up</h2>
+<div class="cols">
+<div class="visual r" style="--i:2;">
+<p class="vt">TIME TO THE FIRST PARTIAL (ILLUSTRATIVE)</p>
+<div class="barrow"><p class="vlabel">First session on another model, today</p><div class="track"><div class="fill g" style="--i:4; width:420px; background:#8A8F98;"></div><div class="fill o g" style="--i:5; width:160px;"></div><div class="fill b g" style="--i:6; width:120px;"></div></div></div>
+<div class="barrow"><p class="vlabel">Every later session</p><div class="track"><div class="fill b g" style="--i:7; width:120px;"></div></div></div>
+<div class="barrow"><p class="vlabel">First session, with preload and warm-up at startup</p><div class="track"><div class="fill b g" style="--i:8; width:120px;"></div></div></div>
+<div class="legend f" style="--i:9;"><p>Grey: model load</p><p>Orange: first-call warm-up (GPU)</p><p>Blue: a normal call</p></div>
+<p class="vnote f" style="--i:10;">Startup already loads the default model. This adds WF_PRELOAD_MODELS and one dummy inference per model.</p>
+</div>
+<div class="side">
+<div class="score r" style="--i:3;"><p class="num">3</p><p class="outof">/ 10 impact</p></div>
+<h3 class="label f" style="--i:4;">WHY IT RANKS HERE</h3>
+<p class="why f" style="--i:4;">Only the first session after a start, or the first switch to another model, gets faster. Every later session is unchanged.</p>
+<h3 class="label f" style="--i:5;">WHO BENEFITS</h3>
+<p class="who f" style="--i:5;">The first session.</p>
+<p class="where f" style="--i:6;">fast_server.py:44-49 · lifespan</p>
+</div>
+</div>
+<div class="foot"><p class="fnote">Estimates from reading the code, not measurements</p><div class="pg"></div></div>
+<aside>At startup the server loads only the default model. A session that asks for another model waits while it loads, and on a GPU the very first inference is slow while kernels initialize. Preloading a configured list of models and running one throwaway transcription per model at startup makes the first session look like every later one. It is cheap to do, but it only helps once per server start or per model, which is why it scores 3.</aside>
+</section>
+<section id="r11" class="item" data-transition="fade">
+<p class="eyebrow r">RANK 11 OF 12 · PLAN ITEM #11</p>
+<h2 class="r" style="--i:1">Slim results</h2>
+<div class="cols">
+<div class="visual r" style="--i:2;">
+<p class="vt">EACH PARTIAL TODAY (VALUES ILLUSTRATIVE)</p>
+<p class="code f" style="--i:4;">{"is_partial": true,<br>&#160;"data": {"text": "add a test",<br>&#160;&#160;"segments": [{"id": 0, "seek": 0,<br>&#160;&#160;&#160;"tokens": [50363, 751, 257, 1332, …],<br>&#160;&#160;&#160;"words": [{"word": " add", "start": 0.0, …}, …],<br>&#160;&#160;&#160;"avg_logprob": -0.21, "no_speech_prob": 0.01, …}],<br>&#160;&#160;"language": "en"},<br>&#160;"time": 182.4}</p>
+<p class="vt">WHAT WHISPER-CODE READS</p>
+<p class="code f" style="--i:7;">{"is_partial": true,<br>&#160;"data": {<span class="hl">"text": "add a test"</span>}, "time": 182.4}</p>
+</div>
+<div class="side">
+<div class="score r" style="--i:3;"><p class="num">2</p><p class="outof">/ 10 impact</p></div>
+<h3 class="label f" style="--i:4;">WHY IT RANKS HERE</h3>
+<p class="why f" style="--i:4;">Less JSON per partial. It matters only over slow remote links; on localhost the bytes are nothing next to inference.</p>
+<h3 class="label f" style="--i:5;">WHO BENEFITS</h3>
+<p class="who f" style="--i:5;">Remote servers.</p>
+<p class="where f" style="--i:6;">fast_server.py:167-172 · send_back_async</p>
+</div>
+</div>
+<div class="foot"><p class="fnote">Estimates from reading the code, not measurements</p><div class="pg"></div></div>
+<aside>Every partial sends Whisper’s whole result: segments, token ids, word timings, probabilities. Clients like whisper-code read only data.text. Sending just the text cuts JSON encoding and bandwidth, which you would notice over a slow remote link and not at all on localhost. Make it an opt-in option in the start frame so existing clients keep today’s format, or bump the protocol version.</aside>
+</section>
+<section id="r12" class="item" data-transition="fade">
+<p class="eyebrow r">RANK 12 OF 12 · PLAN ITEM #12</p>
+<h2 class="r" style="--i:1">Small CPU cleanups</h2>
+<div class="cols">
+<div class="visual r" style="--i:2;">
+<p class="vt">ONE LOOP CYCLE (PROPORTIONS ILLUSTRATIVE)</p>
+<div class="barrow"><p class="vlabel">Whisper inference</p><div class="track"><div class="fill o g" style="--i:4; width:840px;"></div></div></div>
+<div class="barrow"><p class="vlabel">Polling the queue every 10 ms</p><div class="track"><div class="fill f" style="--i:6; width:6px; background:#8A8F98;"></div></div></div>
+<div class="barrow"><p class="vlabel">Re-summing chunk durations</p><div class="track"><div class="fill f" style="--i:7; width:4px; background:#8A8F98;"></div></div></div>
+<div class="barrow"><p class="vlabel">window.pop(0) on a list</p><div class="track"><div class="fill f" style="--i:8; width:3px; background:#8A8F98;"></div></div></div>
+<p class="vbig f" style="--i:9; margin-top:12px;">Each cleanup is a sliver next to one inference</p>
+</div>
+<div class="side">
+<div class="score r" style="--i:3;"><p class="num">1</p><p class="outof">/ 10 impact</p></div>
+<h3 class="label f" style="--i:4;">WHY IT RANKS HERE</h3>
+<p class="why f" style="--i:4;">These cost microseconds; inference costs far more. Do them when you touch the code anyway.</p>
+<h3 class="label f" style="--i:5;">WHO BENEFITS</h3>
+<p class="who f" style="--i:5;">Nobody noticeably.</p>
+<p class="where f" style="--i:6;">streaming.py · loop, Segment</p>
+</div>
+</div>
+<div class="foot"><p class="fnote">Estimates from reading the code, not measurements</p><div class="pg"></div></div>
+<aside>Waiting on the queue instead of polling every 10 ms, keeping a running window duration instead of summing chunk durations on every check, and using a deque instead of list.pop(0) are all good hygiene. But each costs microseconds against an inference that costs far more, so none of them changes what a user feels. Do them while you are in streaming.py for the other changes.</aside>
+</section>
+<section id="picks" class="framed" data-transition="fade">
+<p class="eyebrow r">WHAT TO PICK</p>
+<h2 class="r" style="--i:1">The top three depend on your hardware</h2>
+<div class="cards" style="margin-top:24px;">
+<div class="card r" style="--i:2;"><p class="ctitle">On a Mac</p><ul><li>whisper.cpp on Metal (#1)</li><li>Size the encoder (#3)</li><li>Reuse the final (#4)</li></ul><p class="cbody">fp16 (#2) does nothing here: there is no CUDA.</p></div>
+<div class="card r" style="--i:3;"><p class="ctitle">On an NVIDIA server</p><ul><li>fp16 on CUDA (#2)</li><li>Reuse the final (#4)</li><li>faster-whisper (#1)</li></ul><p class="cbody">The quickest win is a one-line change.</p></div>
+<div class="card r" style="--i:4;"><p class="ctitle">Most impact per hour</p><ul><li>fp16 on CUDA (#2)</li><li>Reuse the final (#4)</li><li>Greedy decoding (#5)</li></ul><p class="cbody">A few small changes that cover a large share of the benefit.</p></div>
+</div>
+<div class="spacer"></div>
+<p class="lede f" style="--i:6;">The backend (#1) is the biggest gain and the most work.</p>
+<div class="foot"><p class="fnote">Estimates from reading the code, not measurements</p><div class="pg"></div></div>
+<aside>Which three to do first depends on where the server runs. On a Mac, fp16 does nothing because there is no CUDA, so the top three are whisper.cpp on Metal, sizing the encoder, and reusing the final. On an NVIDIA server, fp16 is the quickest win, then reusing the final, then faster-whisper. If the measure is impact per hour of work, fp16, reusing the final and greedy decoding are a few small changes that cover a large share of the benefit. The backend is the biggest gain and also the most work.</aside>
+</section>
+<section id="order" class="statement framed">
+<p class="eyebrow r">SUGGESTED ORDER</p>
+<h2 class="r" style="--i:1">Measure, then the one-liners, then the loop, then the backend</h2>
+<div class="cards" style="margin-top:32px;">
+<div class="card r" style="--i:2;"><p class="cnum">0</p><p class="ctitle">Measure</p><p class="cbody">Step 0, with metrics in the benchmark next to WER.</p></div>
+<div class="card r" style="--i:3;"><p class="cnum">1</p><p class="ctitle">One-liners</p><p class="cbody">fp16 on CUDA (#2) and greedy decoding (#5).</p></div>
+<div class="card r" style="--i:4;"><p class="cnum">2</p><p class="ctitle">The loop</p><p class="cbody">Reuse the final (#4) and pace calls (#6), both in streaming.py.</p></div>
+<div class="card r" style="--i:5;"><p class="cnum">3</p><p class="ctitle">The backend</p><p class="cbody">whisper.cpp / faster-whisper (#1), then audio_ctx (#3).</p></div>
+</div>
+<div class="foot"><p class="fnote">Full plan with file references: docs/performance/performance.md</p><div class="pg"></div></div>
+<aside>The order trades impact against effort. Measure first so every change has a before and after. Then the two one-line changes, fp16 and greedy decoding. Then the two loop changes in streaming.py, reusing the final and pacing calls. Then the backend work, whisper.cpp or faster-whisper and the encoder sizing that comes with it, with the measurements in place to show the gain. The full plan with file and line references is in docs/performance/performance.md.</aside>
+</section>
+</div>
+</div>
+<div class="progress" aria-hidden="true"></div>
+<div class="notes" id="notes" aria-live="polite"></div>
+<nav class="controls" aria-label="Slide controls">
+  <button type="button" id="prev" aria-label="Previous slide">←</button>
+  <span class="count" id="count"></span>
+  <button type="button" id="next" aria-label="Next slide">→</button>
+  <button type="button" id="notes-toggle" aria-pressed="false" title="Speaker notes (N)">Notes</button>
+  <button type="button" id="fs" title="Fullscreen (F)">Fullscreen</button>
+</nav>
+<script>
+(() => {
+  const stage = document.getElementById("stage");
+  const slides = [...stage.querySelectorAll(":scope > section")];
+  const count = document.getElementById("count");
+  const progress = document.querySelector(".progress");
+  const notes = document.getElementById("notes");
+  const notesToggle = document.getElementById("notes-toggle");
+  let current = -1;
+
+  slides.forEach((slide, i) => {
+    slide.setAttribute("aria-roledescription", "slide");
+    slide.setAttribute("aria-label", `${i + 1} of ${slides.length}`);
+    slide.querySelectorAll(".pg").forEach((pg) => { pg.textContent = `${i + 1} / ${slides.length}`; });
+  });
+
+  function fit() {
+    const scale = Math.min(innerWidth / 1920, innerHeight / 1080);
+    const x = (innerWidth - 1920 * scale) / 2;
+    const y = (innerHeight - 1080 * scale) / 2;
+    stage.style.transform = `translate(${x}px, ${y}px) scale(${scale})`;
+  }
+
+  function go(n) {
+    n = Math.max(0, Math.min(slides.length - 1, n));
+    if (n === current) return;
+    if (current >= 0) slides[current].classList.remove("active");
+    current = n;
+    slides[n].classList.add("active");
+    count.textContent = `${n + 1} / ${slides.length}`;
+    progress.style.width = `${((n + 1) / slides.length) * 100}%`;
+    const aside = slides[n].querySelector("aside");
+    notes.textContent = aside ? aside.textContent : "No notes for this slide.";
+    history.replaceState(null, "", `#${n + 1}`);
+  }
+
+  function fromHash() {
+    const n = parseInt(location.hash.slice(1), 10);
+    return Number.isFinite(n) ? n - 1 : 0;
+  }
+
+  function toggleNotes() {
+    const on = document.body.classList.toggle("show-notes");
+    notesToggle.setAttribute("aria-pressed", String(on));
+  }
+
+  function toggleFullscreen() {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else document.documentElement.requestFullscreen?.();
+  }
+
+  document.addEventListener("keydown", (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const k = e.key;
+    if (k === "ArrowRight" || k === "PageDown" || k === " " || k === "Enter") { e.preventDefault(); go(current + 1); }
+    else if (k === "ArrowLeft" || k === "PageUp" || k === "Backspace") { e.preventDefault(); go(current - 1); }
+    else if (k === "Home") go(0);
+    else if (k === "End") go(slides.length - 1);
+    else if (k === "n" || k === "N") toggleNotes();
+    else if (k === "f" || k === "F") toggleFullscreen();
+  });
+  document.getElementById("prev").addEventListener("click", () => go(current - 1));
+  document.getElementById("next").addEventListener("click", () => go(current + 1));
+  notesToggle.addEventListener("click", toggleNotes);
+  document.getElementById("fs").addEventListener("click", toggleFullscreen);
+
+  let touchX = null;
+  addEventListener("touchstart", (e) => { touchX = e.touches[0].clientX; }, { passive: true });
+  addEventListener("touchend", (e) => {
+    if (touchX === null) return;
+    const dx = e.changedTouches[0].clientX - touchX;
+    if (Math.abs(dx) > 50) go(current + (dx < 0 ? 1 : -1));
+    touchX = null;
+  });
+
+  let idle;
+  addEventListener("mousemove", () => {
+    document.body.classList.add("chrome");
+    clearTimeout(idle);
+    idle = setTimeout(() => document.body.classList.remove("chrome"), 2000);
+  });
+
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    stage.querySelectorAll("svg").forEach((svg) => svg.pauseAnimations());
+  }
+
+  addEventListener("resize", fit);
+  addEventListener("hashchange", () => go(fromHash()));
+  fit();
+  go(fromHash());
+})();
+</script>
+</body>
+</html>
