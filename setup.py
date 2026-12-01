@@ -31,6 +31,10 @@ setup(
     packages=find_packages(exclude=("tests", "tests.*")),
     python_requires=">=3.8",
     install_requires=install_requires,
+    extras_require={
+        "whispercpp": ["pywhispercpp"],
+        "faster-whisper": ["faster-whisper"],
+    },
     description="WhisperFlow: Real-Time Transcription Powered by OpenAI Whisper",
     long_description=long_description,
     long_description_content_type="text/markdown",

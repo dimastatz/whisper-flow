@@ -8,7 +8,7 @@ import threading
 from contextlib import contextmanager
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
-from typing import Iterator, Optional, Union
+from typing import Any, Callable, Iterator, NamedTuple, Optional, Union
 
 import torch
 import numpy as np
@@ -17,12 +17,42 @@ import whisper
 from whisper import Whisper
 
 from whisperflow import config
+from whisperflow import backends
 
 
 models = {}
 _models_lock = threading.Lock()
 MODELS_DIR = os.path.join(os.path.dirname(__file__), "models")
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
+
+
+class Backend(NamedTuple):
+    """an inference engine: how it loads a model and which paths hold its models"""
+
+    load: Callable[[str], Any]
+    is_model: Callable[[str], bool]
+
+
+def has_suffix(suffix: str) -> Callable[[str], bool]:
+    """a model-path check: a file with the given suffix"""
+    return lambda path: path.endswith(suffix) and os.path.isfile(path)
+
+
+BACKENDS = {
+    "whisper": Backend(
+        lambda path: whisper.load_model(path).to(DEVICE), has_suffix(".pt")
+    ),
+    "whispercpp": Backend(backends.WhisperCpp, has_suffix(".bin")),
+    "faster-whisper": Backend(backends.FasterWhisper, os.path.isdir),
+}
+
+
+def backend() -> Backend:
+    """the inference engine chosen by WF_BACKEND"""
+    if config.BACKEND not in BACKENDS:
+        raise ValueError(f"unknown WF_BACKEND: {config.BACKEND}")
+    return BACKENDS[config.BACKEND]
+
 
 # transcriptions run here rather than on the default executor, which also serves
 # model loading and other blocking work
@@ -39,9 +69,11 @@ class ModelPool:  # pylint: disable=too-few-public-methods
     output or crash. Sessions share the pool and wait for a free replica.
     """
 
-    def __init__(self, model: Whisper, replicas: int = 1) -> None:
-        """ctor: the model plus replicas - 1 deep copies"""
-        self.replicas = [model] + [copy.deepcopy(model) for _ in range(replicas - 1)]
+    def __init__(
+        self, model: Whisper, replicas: int = 1, clone: Callable = copy.deepcopy
+    ) -> None:
+        """ctor: the model plus replicas - 1 clones (deep copies by default)"""
+        self.replicas = [model] + [clone(model) for _ in range(replicas - 1)]
         self.free = queue.Queue()
         for replica in self.replicas:
             self.free.put(replica)
@@ -57,8 +89,13 @@ class ModelPool:  # pylint: disable=too-few-public-methods
 
 
 def list_models() -> list:
-    """names of the model files available in the models dir"""
-    return sorted(name for name in os.listdir(MODELS_DIR) if name.endswith(".pt"))
+    """names of the models in the models dir that the chosen backend can load"""
+    is_model = backend().is_model
+    return sorted(
+        name
+        for name in os.listdir(MODELS_DIR)
+        if is_model(os.path.join(MODELS_DIR, name))
+    )
 
 
 def check_prompt(prompt: Optional[str]) -> Optional[str]:
@@ -77,7 +114,7 @@ def resolve_model_path(file_name: str) -> str:
     path = os.path.normpath(os.path.join(MODELS_DIR, file_name))
     if os.path.dirname(path) != MODELS_DIR:
         raise ValueError(f"invalid model name: {file_name}")
-    if not os.path.isfile(path):
+    if not backend().is_model(path):
         raise ValueError(f"unknown model: {file_name}")
     return path
 
@@ -89,8 +126,13 @@ def get_model(file_name: Optional[str] = None) -> ModelPool:
         path = resolve_model_path(name)
         with _models_lock:
             if name not in models:
-                model = whisper.load_model(path).to(DEVICE)
-                models[name] = ModelPool(model, max(1, config.MODEL_REPLICAS))
+                # replicas are loaded again: native models can't be deep-copied
+                load = backend().load
+                models[name] = ModelPool(
+                    load(path),
+                    max(1, config.MODEL_REPLICAS),
+                    clone=lambda _model: load(path),
+                )
     return models[name]
 
 
