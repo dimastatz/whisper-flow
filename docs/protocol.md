@@ -136,6 +136,11 @@ that directory, and `WF_MODEL` must name one of them:
 For example, `WF_BACKEND=whispercpp WF_MODEL=ggml-tiny.en.bin` after downloading
 `ggml-tiny.en.bin` from the whisper.cpp model releases.
 
+Whisper's encoder always processes 30 s of audio, however short the window. With
+`WF_BACKEND=whispercpp`, `WF_AUDIO_CTX=1` sizes the encoder to each window instead: its length
+plus 1 s, but never under 6 s, since smaller contexts make the decoder repeat itself. It is off
+by default; it speeds up short windows and can change the last, still-uncommitted words.
+
 A model instance runs one transcription at a time; Whisper's decoder is not safe to share between
 threads. Sessions using the same model take turns. `WF_MODEL_REPLICAS` (default 1) loads that
 many copies of each model so that many transcriptions run in parallel, at the cost of memory per
