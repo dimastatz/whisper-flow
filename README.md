@@ -59,10 +59,10 @@ The full contract, including close codes, endpointing settings, and how to add m
 The evaluation metrics for comparing the performance of Whisper Flow are Word Error Rate (WER) and latency. Latency is measured as the time between two subsequent partial results, with the goal of achieving sub-second latency. We're not starting from scratch, as several quality benchmarks have already been performed for different ASR engines. I will rely on the research article ["Benchmarking Open Source and Paid Services for Speech to Text"](https://www.frontiersin.org/articles/10.3389/fdata.2023.1210559/full) for guidance. For benchmarking the current implementation of Whisper Flow, I use [LibriSpeech](https://www.openslr.org/12).
 
 The plan for making the server faster, ranked by impact, is in
-[docs/performance/performance.md](docs/performance/performance.md), with an animated walkthrough
-in [docs/performance/performance.html](docs/performance/performance.html) and a slide deck that
-explains each item's impact in [docs/performance/deck.html](docs/performance/deck.html) (open them
-in a browser).
+[docs/performance/performance.md](docs/performance/performance.md), with an
+[animated walkthrough](https://dimastatz.github.io/whisper-flow/docs/performance/performance.html)
+and a [slide deck](https://dimastatz.github.io/whisper-flow/docs/performance/deck.html) that
+explains each item's impact.
 
 ```bash
 | Partial | Latency | Result |
@@ -342,4 +342,4 @@ All commands are available through `./run.sh`:
 - [X] Release v1.1 - Bug fixes and implementation of the most requested changes.
 - [X] Release v1.2 - WebSocket control frames (`start`/`flush`/`stop`), per-session model, language and vocabulary prompt, silence endpointing, and a versioned wire protocol ([docs/protocol.md](docs/protocol.md)).
 - [ ] Release v1.3 - Prepare the package for integration with the py-speech package.
-- [ ] Release v2.0 - Performance: a faster inference backend (whisper.cpp / faster-whisper), fp16 on CUDA, an encoder sized to the audio, fewer and cheaper inference calls in the streaming loop, and VAD endpointing. See the ranked plan in [docs/performance/deck.html](docs/performance/deck.html) and [docs/performance/performance.md](docs/performance/performance.md).
+- [ ] Release v2.0 - Performance: faster inference and fewer inference calls ([plan](https://dimastatz.github.io/whisper-flow/docs/performance/deck.html)).
