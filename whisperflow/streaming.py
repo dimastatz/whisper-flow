@@ -106,7 +106,7 @@ def common_prefix(prev: list, curr: list) -> int:
     return count
 
 
-class Segment:
+class Segment:  # pylint: disable=too-many-instance-attributes
     """audio of the segment being transcribed, plus its endpointing state
 
     With WF_COMMIT_PREFIX, words that two consecutive partials agree on are
@@ -120,6 +120,8 @@ class Segment:
         self.window, self.prev_result, self.cycles = [], {}, 0
         self.has_speech, self.silent_ms = False, 0.0
         self.committed, self.prev_words = "", []
+        # the latest partial's data; new speech makes it stale
+        self.last: Optional[dict] = None
 
     def add(self, chunk: bytes):
         """append a chunk, tracking trailing silence"""
@@ -127,7 +129,7 @@ class Segment:
         if is_silent(chunk):
             self.silent_ms += duration_ms(chunk)
         else:
-            self.has_speech, self.silent_ms = True, 0.0
+            self.has_speech, self.silent_ms, self.last = True, 0.0, None
 
         # before any speech, keep only WF_SILENCE_MS of lead-in audio
         while not self.has_speech and len(self.window) > 1:
@@ -209,6 +211,20 @@ def with_committed(segment: Segment, data: Optional[dict]) -> dict:
     return data
 
 
+async def final_data(
+    transcriber: Callable[..., dict], segment: Segment
+) -> Optional[dict]:
+    """the segment's final transcript
+
+    When only silence followed the last partial, that partial already covers all
+    the speech, so it is reused instead of transcribing the window again.
+    """
+    if segment.last is not None:
+        return segment.last
+    data = await transcribe_segment(transcriber, segment)
+    return with_committed(segment, data) if data or segment.committed else None
+
+
 async def close_segment(
     transcriber: Callable[..., dict],
     segment: Segment,
@@ -216,18 +232,11 @@ async def close_segment(
 ) -> Segment:
     """send the segment's whole window as a final result; return a fresh one"""
     start = time.time()
-    if segment.has_speech:
-        data = await transcribe_segment(transcriber, segment)
-        if data or segment.committed:
-            data = with_committed(segment, data)
-            if data["text"]:
-                await segment_closed(
-                    {
-                        "is_partial": False,
-                        "data": data,
-                        "time": (time.time() - start) * 1000,
-                    }
-                )
+    data = await final_data(transcriber, segment) if segment.has_speech else None
+    if data and data["text"]:
+        await segment_closed(
+            {"is_partial": False, "data": data, "time": (time.time() - start) * 1000}
+        )
     return Segment()
 
 
@@ -269,6 +278,7 @@ async def transcribe(
             full = with_committed(segment, data)
             segment.commit(data)
             data = full
+        segment.last = data
 
         result = {
             "is_partial": True,
