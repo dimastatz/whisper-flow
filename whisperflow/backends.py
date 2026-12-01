@@ -6,7 +6,17 @@ with whisper's keyword arguments, returning whisper's result shape:
 Their libraries are optional and imported only when a backend is chosen.
 """
 
+import math
 from typing import Optional
+
+
+def encoder_context(samples: int, rate: int = 16000) -> int:
+    """whisper.cpp encoder frames (50 per second) for `samples` of audio
+
+    The audio plus a second of margin, at least 6 s (smaller contexts make the
+    decoder loop on short windows) and at most whisper's full 30 s.
+    """
+    return min(1500, max(300, math.ceil((samples / rate + 1) * 50)))
 
 
 def segment(text: str, start: float, end: float, words: Optional[list] = None) -> dict:
@@ -27,13 +37,14 @@ def word(text: str, start: float, end: float) -> dict:
 class WhisperCpp:  # pylint: disable=too-few-public-methods
     """whisper.cpp via pywhispercpp: Metal on Apple Silicon, quantized ggml models"""
 
-    def __init__(self, path: str) -> None:
-        """load a ggml model file"""
+    def __init__(self, path: str, sized_encoder: bool = False) -> None:
+        """load a ggml model file; `sized_encoder` fits the encoder to each window"""
         from pywhispercpp.model import (  # pylint: disable=import-outside-toplevel,import-error
             Model,
         )
 
         self.model = Model(path, print_progress=False, print_realtime=False)
+        self.sized_encoder = sized_encoder
 
     def transcribe(  # pylint: disable=too-many-arguments
         self,
@@ -62,6 +73,7 @@ class WhisperCpp:  # pylint: disable=too-few-public-methods
             split_on_word=word_timestamps,
             max_len=1 if word_timestamps else 0,
             suppress_nst=True,  # no "[BLANK_AUDIO]"-style markers, as in whisper
+            audio_ctx=encoder_context(len(audio)) if self.sized_encoder else 0,
         )
         timed = [  # times are in 10 ms ticks
             (f" {p.text}", p.t0 / 100, p.t1 / 100) for p in pieces if p.text
