@@ -124,6 +124,18 @@ bundled. To add one, download a Whisper checkpoint (for example `base.en.pt` or 
 the URLs in `whisper._MODELS`) into that directory. It then appears in `GET /ready` `models`.
 Models load on first use and stay in memory.
 
+`WF_BACKEND` picks the inference engine. Each lists and loads only its own model format from
+that directory, and `WF_MODEL` must name one of them:
+
+| `WF_BACKEND` | Engine | Model in `whisperflow/models/` | Install |
+|---|---|---|---|
+| `whisper` (default) | openai-whisper on PyTorch (fp16 on CUDA) | `*.pt` checkpoint | included |
+| `whispercpp` | whisper.cpp (Metal on Apple Silicon) | `ggml-*.bin` file | `pip install whisperflow[whispercpp]` |
+| `faster-whisper` | CTranslate2 (fp16 on CUDA, int8 on CPU) | CTranslate2 model directory | `pip install whisperflow[faster-whisper]` |
+
+For example, `WF_BACKEND=whispercpp WF_MODEL=ggml-tiny.en.bin` after downloading
+`ggml-tiny.en.bin` from the whisper.cpp model releases.
+
 A model instance runs one transcription at a time; Whisper's decoder is not safe to share between
 threads. Sessions using the same model take turns. `WF_MODEL_REPLICAS` (default 1) loads that
 many copies of each model so that many transcriptions run in parallel, at the cost of memory per

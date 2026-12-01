@@ -27,6 +27,8 @@ SILENCE_MS = get_int("WF_SILENCE_MS", 600)
 
 # model / transcription
 DEFAULT_MODEL = os.environ.get("WF_MODEL", "tiny.en.pt")
+# inference engine: whisper (PyTorch), whispercpp (ggml .bin) or faster-whisper (CT2 dir)
+BACKEND = os.environ.get("WF_BACKEND", "whisper")
 TRANSCRIBE_TIMEOUT = get_float("WF_TRANSCRIBE_TIMEOUT", 30.0)
 MAX_WINDOW_CHUNKS = get_int("WF_MAX_WINDOW_CHUNKS", 1000)
 MAX_PROMPT_CHARS = get_int("WF_MAX_PROMPT_CHARS", 800)
