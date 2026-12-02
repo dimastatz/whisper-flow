@@ -29,6 +29,8 @@ SILENCE_MS = get_int("WF_SILENCE_MS", 600)
 DEFAULT_MODEL = os.environ.get("WF_MODEL", "tiny.en.pt")
 # inference engine: whisper (PyTorch), whispercpp (ggml .bin) or faster-whisper (CT2 dir)
 BACKEND = os.environ.get("WF_BACKEND", "whisper")
+# whispercpp: size the encoder to each window instead of 30 s (opt-in)
+AUDIO_CTX = get_int("WF_AUDIO_CTX", 0) != 0
 TRANSCRIBE_TIMEOUT = get_float("WF_TRANSCRIBE_TIMEOUT", 30.0)
 MAX_WINDOW_CHUNKS = get_int("WF_MAX_WINDOW_CHUNKS", 1000)
 MAX_PROMPT_CHARS = get_int("WF_MAX_PROMPT_CHARS", 800)

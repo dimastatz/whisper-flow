@@ -92,6 +92,7 @@ def test_whisper_cpp_maps_options_and_shape(
         "split_on_word": False,
         "max_len": 0,
         "suppress_nst": True,
+        "audio_ctx": 0,
     }
 
     timed = model.transcribe(

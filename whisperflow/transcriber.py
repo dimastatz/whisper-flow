@@ -42,7 +42,10 @@ BACKENDS = {
     "whisper": Backend(
         lambda path: whisper.load_model(path).to(DEVICE), has_suffix(".pt")
     ),
-    "whispercpp": Backend(backends.WhisperCpp, has_suffix(".bin")),
+    "whispercpp": Backend(
+        lambda path: backends.WhisperCpp(path, sized_encoder=config.AUDIO_CTX),
+        has_suffix(".bin"),
+    ),
     "faster-whisper": Backend(backends.FasterWhisper, os.path.isdir),
 }
 
