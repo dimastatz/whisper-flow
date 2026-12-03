@@ -56,11 +56,14 @@ elif [ $1 = "-docker" ]; then
 elif [ $1 = "-benchmark" ]; then
     echo "Running WhisperFlow Server"
     kill $(lsof -t -i:8181) 
-    nohup uvicorn whisperflow.fast_server:app --host 0.0.0.0 --port 8181 &
+    METRICS_LOG=$(mktemp)
+    WF_METRICS=1 nohup uvicorn whisperflow.fast_server:app --host 0.0.0.0 --port 8181 > $METRICS_LOG 2>&1 &
     sleep 2s
     echo "Running WhisperFlow benchmark tests"
     pytest -v -s tests/benchmark
     kill $(lsof -t -i:8181)
+    echo "Server metrics (final.after_speech is the time-to-final):"
+    python -c "import sys; from whisperflow.metrics import summary; print(summary(open(sys.argv[1]).read()))" $METRICS_LOG
 elif [ $1 = "-run-server" ]; then
     echo "Running WhisperFlow server"
     kill $(lsof -t -i:8181) 

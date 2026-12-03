@@ -1,6 +1,7 @@
 """ transcriber """
 
 import os
+import time
 import copy
 import queue
 import asyncio
@@ -16,8 +17,7 @@ import numpy as np
 import whisper
 from whisper import Whisper
 
-from whisperflow import config
-from whisperflow import backends
+from whisperflow import backends, config, metrics
 
 
 models = {}
@@ -151,8 +151,10 @@ def transcribe_pcm_chunks(  # pylint: disable=too-many-arguments
 ) -> dict:
     """transcribes pcm chunks list; a pool is borrowed from for the call"""
     if isinstance(model, ModelPool):
+        asked = time.perf_counter()
         with model.acquire() as replica:
-            return transcribe_pcm_chunks(
+            started = time.perf_counter()
+            result = transcribe_pcm_chunks(
                 replica,
                 chunks,
                 lang,
@@ -161,6 +163,9 @@ def transcribe_pcm_chunks(  # pylint: disable=too-many-arguments
                 prompt=prompt,
                 word_timestamps=word_timestamps,
             )
+        audio_s = sum(map(len, chunks)) / 2 / config.SAMPLE_RATE
+        metrics.inference(audio_s, started - asked, time.perf_counter() - started)
+        return result
     arr = (
         np.frombuffer(b"".join(chunks), np.int16).flatten().astype(np.float32) / 32768.0
     )

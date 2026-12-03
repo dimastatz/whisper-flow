@@ -34,6 +34,8 @@ Suggested order: **2 + 5** (one-liners), then **4 + 6** (contained in `streaming
 
 ## 0. Measure first
 
+**Done:** `WF_METRICS=1` (see [protocol.md](../protocol.md#metrics)).
+
 Log, per session: the duration of each inference call, the window length it covered (for the
 real-time factor), the time from the end of speech to the final result, and how long a call waits
 for a free replica in `ModelPool.acquire()`. Extend `./run.sh -benchmark` to report
