@@ -12,7 +12,7 @@ from typing import Callable, Optional
 
 import numpy as np
 
-from whisperflow import config
+from whisperflow import config, metrics
 
 
 LOG = logging.getLogger(__name__)
@@ -122,6 +122,8 @@ class Segment:  # pylint: disable=too-many-instance-attributes
         self.committed, self.prev_words = "", []
         # the latest partial's data; new speech makes it stale
         self.last: Optional[dict] = None
+        # when the latest speech chunk was read, for time-to-final
+        self.speech_at = 0.0
 
     def add(self, chunk: bytes):
         """append a chunk, tracking trailing silence"""
@@ -130,6 +132,7 @@ class Segment:  # pylint: disable=too-many-instance-attributes
             self.silent_ms += duration_ms(chunk)
         else:
             self.has_speech, self.silent_ms, self.last = True, 0.0, None
+            self.speech_at = time.time()
 
         # before any speech, keep only WF_SILENCE_MS of lead-in audio
         while not self.has_speech and len(self.window) > 1:
@@ -237,6 +240,7 @@ async def close_segment(
         await segment_closed(
             {"is_partial": False, "data": data, "time": (time.time() - start) * 1000}
         )
+        metrics.final(time.time() - segment.speech_at, len(data["text"]))
     return Segment()
 
 
@@ -287,6 +291,7 @@ async def transcribe(
         }
 
         if should_close_segment(result, segment.prev_result, segment.cycles):
+            metrics.final(time.time() - segment.speech_at, len(data["text"]))
             segment = Segment()
             result["is_partial"] = False
         elif same_text(result, segment.prev_result):

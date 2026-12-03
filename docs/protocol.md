@@ -145,3 +145,17 @@ A model instance runs one transcription at a time; Whisper's decoder is not safe
 threads. Sessions using the same model take turns. `WF_MODEL_REPLICAS` (default 1) loads that
 many copies of each model so that many transcriptions run in parallel, at the cost of memory per
 copy. They run on a dedicated pool of `WF_TRANSCRIBE_WORKERS` threads (default 8).
+
+## Metrics
+
+`WF_METRICS=1` prints a line to stderr for every transcription and every final:
+
+```text
+inference audio=2.05s wait=0ms run=144ms rtf=0.07
+final after_speech=147ms chars=95
+```
+
+`audio` is the window transcribed, `wait` the time spent waiting for a free model replica, `run` the
+transcription itself, and `rtf` the real-time factor (`run` / `audio`). `after_speech` is the time
+from reading the segment's last speech to sending its final. `./run.sh -benchmark` turns metrics on
+and prints their count, mean, p50, p95 and max next to the WER.

@@ -20,7 +20,7 @@ from fastapi import (
 
 from whisper.tokenizer import LANGUAGES
 
-from whisperflow import __version__, PROTOCOL_VERSION, config
+from whisperflow import __version__, PROTOCOL_VERSION, config, metrics
 import whisperflow.streaming as st
 import whisperflow.transcriber as ts
 
@@ -44,6 +44,8 @@ async def stop_all_sessions():
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     """preload the default model on startup and drain sessions on shutdown"""
+    if config.METRICS:
+        metrics.enable()
     ts.get_model()
     yield
     await stop_all_sessions()
