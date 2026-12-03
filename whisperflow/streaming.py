@@ -119,6 +119,9 @@ class Segment:  # pylint: disable=too-many-instance-attributes
         """ctor"""
         self.window, self.prev_result, self.cycles = [], {}, 0
         self.has_speech, self.silent_ms = False, 0.0
+        # audio since speech started; how much of it the last transcription saw, and
+        # how much there was when the text last changed
+        self.audio_ms = self.seen_ms = self.changed_ms = 0.0
         self.committed, self.prev_words = "", []
         # the latest partial's data; new speech makes it stale
         self.last: Optional[dict] = None
@@ -130,6 +133,8 @@ class Segment:  # pylint: disable=too-many-instance-attributes
             self.silent_ms += duration_ms(chunk)
         else:
             self.has_speech, self.silent_ms, self.last = True, 0.0, None
+        if self.has_speech:
+            self.audio_ms += duration_ms(chunk)
 
         # before any speech, keep only WF_SILENCE_MS of lead-in audio
         while not self.has_speech and len(self.window) > 1:
@@ -286,13 +291,19 @@ async def transcribe(
             "time": (time.time() - start) * 1000,
         }
 
-        if should_close_segment(result, segment.prev_result, segment.cycles):
+        # In real time each call sees ~one chunk more, so equal text on two calls is
+        # mid-word as often as done. Text is stable once it held over WF_SILENCE_MS
+        # of new audio, or over repeated calls on the same audio.
+        same_audio = segment.audio_ms == segment.seen_ms
+        segment.seen_ms = segment.audio_ms
+        held = segment.audio_ms - segment.changed_ms >= config.SILENCE_MS
+        if should_close_segment(result, segment.prev_result, segment.cycles, held=held):
             segment = Segment()
             result["is_partial"] = False
         elif same_text(result, segment.prev_result):
-            segment.cycles += 1
+            segment.cycles = segment.cycles + 1 if same_audio else 0
         else:
-            segment.cycles = 0
+            segment.cycles, segment.changed_ms = 0, segment.audio_ms
             segment.prev_result = result
 
         if result["data"]["text"]:
@@ -306,9 +317,12 @@ def same_text(result: dict, prev_result: dict) -> bool:
     )
 
 
-def should_close_segment(result: dict, prev_result: dict, cycles, max_cycles=1):
-    """return if segment should be closed"""
-    return cycles >= max_cycles and same_text(result, prev_result)
+def should_close_segment(
+    result: dict, prev_result: dict, cycles, max_cycles=1, *, held=False
+):
+    """true when the text is unchanged and stable: repeated on the same audio for
+    max_cycles calls, or held over enough new audio"""
+    return (cycles >= max_cycles or held) and same_text(result, prev_result)
 
 
 class TranscribeSession:  # pylint: disable=too-few-public-methods
