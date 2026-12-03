@@ -43,6 +43,8 @@ COMMIT_PREFIX = get_int("WF_COMMIT_PREFIX", 1) != 0
 COMMIT_AFTER_MS = get_int("WF_COMMIT_AFTER_MS", 4000)
 # never commit words ending within this much of the window's end
 COMMIT_MARGIN_MS = get_int("WF_COMMIT_MARGIN_MS", 1000)
+# print per-call timings and time-to-final (see whisperflow/metrics.py)
+METRICS = get_int("WF_METRICS", 0) != 0
 
 # server limits / auth
 MAX_UPLOAD_BYTES = get_int("WF_MAX_UPLOAD_BYTES", 25 * 1024 * 1024)
