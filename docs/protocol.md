@@ -138,6 +138,39 @@ that directory, and `WF_MODEL` must name one of them:
 For example, `WF_BACKEND=whispercpp WF_MODEL=ggml-tiny.en.bin` after downloading
 `ggml-tiny.en.bin` from the whisper.cpp model releases.
 
+### Choosing a model
+
+Measured on an Apple Silicon CPU with the LibriSpeech test clip (`tests/resources`). "Noisy" adds
+white noise (σ = 700) to it. "Window" is one call on a 2.5 s window, a typical partial; with
+words, the call that committing makes once a segment passes `WF_COMMIT_AFTER_MS`.
+
+| Model | Backend | Size | WER clean / noisy | Window | Window + words |
+|---|---|---|---|---|---|
+| `tiny.en.pt` (bundled) | `whisper` | 72 MB | 0.00 / 0.25 | 113 ms | 215 ms |
+| `base.en.pt` | `whisper` | 138 MB | 0.00 / 0.07 | 267 ms | 487 ms |
+| `ggml-tiny.en.bin` | `whispercpp` | 74 MB | 0.00 / 0.21 | 92 ms | 97 ms |
+| `ggml-tiny.en-q5_1.bin` | `whispercpp` | 30 MB | 0.00 / 0.32 | 88 ms | 91 ms |
+| `ggml-base.en-q5_1.bin` | `whispercpp` | 56 MB | 0.00 / 0.07 | 149 ms | 160 ms |
+| `ggml-small.en-q5_1.bin` | `whispercpp` | 181 MB | 0.00 / 0.04 | 424 ms | 430 ms |
+| `tiny.en` (CTranslate2) | `faster-whisper` | 75 MB | 0.00 / 0.21 | 169 ms | 181 ms |
+| `distil-small.en` (CTranslate2) | `faster-whisper` | 324 MB | 0.00 / 0.14 | 731 ms | 793 ms |
+
+- **More accuracy on CPU: `base.en.pt`.** Streamed in real time it kept WER at 0.07 on both the
+  clean and the noisy clip, at about 2.5× the time per call of `tiny.en.pt`.
+- **whisper.cpp's quantized models** match the PyTorch ones' accuracy per call for half the time
+  or less (`ggml-base.en-q5_1.bin` is `base.en` accuracy at near-`tiny.en` speed), but in
+  streaming they make up text on very short windows ("The End.", "you", whole invented
+  sentences). When such text gets committed, a segment's final is wrong: real-time WER ranged from
+  0.07 to 0.59 across runs. Prefer `whisper` for streaming until that is fixed.
+- **Distilled models** (`distil-small.en`) are built for GPUs: their smaller decoder doesn't help
+  on CPU, where they were the slowest here.
+
+Downloads: `*.pt` from the URLs in `whisper._MODELS`; `ggml-*.bin` from
+`https://huggingface.co/ggerganov/whisper.cpp/resolve/main/<file>`; CTranslate2 models from the
+`Systran/faster-whisper-*` and `Systran/faster-distil-whisper-*` repositories on Hugging Face.
+
+### Encoder context
+
 Whisper's encoder always processes 30 s of audio, however short the window. With
 `WF_BACKEND=whispercpp`, `WF_AUDIO_CTX=1` sizes the encoder to each window instead: its length
 plus 1 s, but never under 6 s, since smaller contexts make the decoder repeat itself. It is off
