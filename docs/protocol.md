@@ -124,7 +124,11 @@ speech, for example with very quiet input.
 The server loads models from [whisperflow/models/](../whisperflow/models/). Only `tiny.en.pt` is
 bundled. To add one, download a Whisper checkpoint (for example `base.en.pt` or `small.en.pt` from
 the URLs in `whisper._MODELS`) into that directory. It then appears in `GET /ready` `models`.
-Models load on first use and stay in memory.
+Models load on first use and stay in memory. At startup the server loads `WF_MODEL`, plus any
+in `WF_PRELOAD_MODELS` (comma-separated), so sessions that pick them don't wait for a load. It
+then runs each loaded model once (`WF_WARMUP=0` skips this) so the first session doesn't pay for
+lazy initialization: GPU kernels, and compiling whisper's word alignment, which otherwise adds
+about 0.5 s to the first call with word timestamps.
 
 `WF_BACKEND` picks the inference engine. Each lists and loads only its own model format from
 that directory, and `WF_MODEL` must name one of them:

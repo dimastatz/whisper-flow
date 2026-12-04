@@ -43,10 +43,13 @@ async def stop_all_sessions():
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    """preload the default model on startup and drain sessions on shutdown"""
+    """load (and warm up) models on startup, and drain sessions on shutdown"""
     if config.METRICS:
         metrics.enable()
-    ts.get_model()
+    for name in dict.fromkeys([config.DEFAULT_MODEL, *config.PRELOAD_MODELS]):
+        pool = ts.get_model(name)
+        if config.WARMUP:
+            ts.warm_up(pool)
     yield
     await stop_all_sessions()
 

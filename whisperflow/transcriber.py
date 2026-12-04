@@ -15,7 +15,7 @@ import torch
 import numpy as np
 
 import whisper
-from whisper import Whisper
+from whisper import Whisper, timing
 
 from whisperflow import backends, config, metrics
 
@@ -137,6 +137,17 @@ def get_model(file_name: Optional[str] = None) -> ModelPool:
                     clone=lambda _model: load(path),
                 )
     return models[name]
+
+
+def warm_up(pool: ModelPool) -> None:
+    """transcribe once with each replica, so the first session doesn't pay for lazy
+    initialization: GPU kernels, and numba compiling whisper's word alignment"""
+    silence = [bytes(2 * config.SAMPLE_RATE)]  # 1 s
+    for replica in pool.replicas:
+        transcribe_pcm_chunks(replica, silence, word_timestamps=True)
+    if config.BACKEND == "whisper":
+        # silence has no words to align, so compile the alignment directly
+        timing.dtw(torch.zeros(8, 8))
 
 
 def transcribe_pcm_chunks(  # pylint: disable=too-many-arguments

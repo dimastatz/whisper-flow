@@ -19,6 +19,13 @@ def get_float(name: str, default: float) -> float:
         return default
 
 
+def get_list(name: str) -> list:
+    """read a comma-separated env var, dropping empty items"""
+    return [
+        item.strip() for item in os.environ.get(name, "").split(",") if item.strip()
+    ]
+
+
 # audio capture/playback
 SAMPLE_RATE = get_int("WF_SAMPLE_RATE", 16000)
 CHUNK_SIZE = get_int("WF_CHUNK_SIZE", 1024)
@@ -27,6 +34,10 @@ SILENCE_MS = get_int("WF_SILENCE_MS", 600)
 
 # model / transcription
 DEFAULT_MODEL = os.environ.get("WF_MODEL", "tiny.en.pt")
+# models loaded at startup besides WF_MODEL, comma-separated
+PRELOAD_MODELS = get_list("WF_PRELOAD_MODELS")
+# run each loaded model once at startup, so the first session doesn't pay for warm-up
+WARMUP = get_int("WF_WARMUP", 1) != 0
 # inference engine: whisper (PyTorch), whispercpp (ggml .bin) or faster-whisper (CT2 dir)
 BACKEND = os.environ.get("WF_BACKEND", "whisper")
 # whispercpp: size the encoder to each window instead of 30 s (opt-in)
