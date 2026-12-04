@@ -57,6 +57,10 @@ def backend() -> Backend:
     return BACKENDS[config.BACKEND]
 
 
+# greedy decoding first: deterministic, so consecutive partials agree; whisper
+# samples at the higher temperatures only when greedy decoding fails
+TEMPERATURE = (0.0, 0.2, 0.4)
+
 # transcriptions run here rather than on the default executor, which also serves
 # model loading and other blocking work
 EXECUTOR = ThreadPoolExecutor(
@@ -143,7 +147,7 @@ def transcribe_pcm_chunks(  # pylint: disable=too-many-arguments
     model: Union[ModelPool, Whisper],
     chunks: list,
     lang="en",
-    temperature=0.1,
+    temperature=TEMPERATURE,
     log_prob=-0.5,
     *,
     prompt=None,
@@ -184,7 +188,7 @@ async def transcribe_pcm_chunks_async(  # pylint: disable=too-many-arguments
     model: Union[ModelPool, Whisper],
     chunks: list,
     lang="en",
-    temperature=0.1,
+    temperature=TEMPERATURE,
     log_prob=-0.5,
     *,
     prompt=None,

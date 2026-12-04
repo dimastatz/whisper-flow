@@ -7,7 +7,7 @@ Their libraries are optional and imported only when a backend is chosen.
 """
 
 import math
-from typing import Optional
+from typing import Optional, Sequence, Union
 
 
 def encoder_context(samples: int, rate: int = 16000) -> int:
@@ -17,6 +17,11 @@ def encoder_context(samples: int, rate: int = 16000) -> int:
     decoder loop on short windows) and at most whisper's full 30 s.
     """
     return min(1500, max(300, math.ceil((samples / rate + 1) * 50)))
+
+
+def first(temperature: Union[float, Sequence[float]]) -> float:
+    """the first of a temperature fallback schedule, or the temperature itself"""
+    return temperature[0] if isinstance(temperature, (tuple, list)) else temperature
 
 
 def segment(text: str, start: float, end: float, words: Optional[list] = None) -> dict:
@@ -51,7 +56,7 @@ class WhisperCpp:  # pylint: disable=too-few-public-methods
         audio,
         *,
         language: str = "en",
-        temperature: float = 0.0,
+        temperature: Union[float, Sequence[float]] = 0.0,
         logprob_threshold: float = -1.0,
         initial_prompt: Optional[str] = None,
         word_timestamps: bool = False,
@@ -66,7 +71,8 @@ class WhisperCpp:  # pylint: disable=too-few-public-methods
         pieces = self.model.transcribe(
             audio,
             language=language,
-            temperature=temperature,
+            # whisper.cpp falls back to higher temperatures by itself
+            temperature=first(temperature),
             logprob_thold=logprob_threshold,
             initial_prompt=initial_prompt or "",
             token_timestamps=word_timestamps,
@@ -99,7 +105,7 @@ class FasterWhisper:  # pylint: disable=too-few-public-methods
         audio,
         *,
         language: str = "en",
-        temperature: float = 0.0,
+        temperature: Union[float, Sequence[float]] = 0.0,
         logprob_threshold: float = -1.0,
         initial_prompt: Optional[str] = None,
         word_timestamps: bool = False,
