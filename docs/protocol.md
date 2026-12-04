@@ -101,6 +101,14 @@ For clients this means the committed start of a long segment stops changing. Par
 not monotonic after it, so the pending-range rule above is unchanged. `WF_COMMIT_PREFIX=0` turns
 committing off.
 
+### Pacing
+
+By default the server re-transcribes the current segment every cycle, whether or not new audio
+arrived. `WF_MIN_NEW_AUDIO_MS=250` transcribes only once that much new audio arrived, and skips
+cycles whose new audio is all silence: those can't change the transcript, and silence ends the
+segment anyway. With a real-time microphone this halves the transcriptions per session, so more
+sessions fit on one replica.
+
 ### When a segment becomes final
 
 A segment is sent with `is_partial: false` when the first of these happens:
