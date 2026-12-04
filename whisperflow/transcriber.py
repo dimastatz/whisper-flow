@@ -122,6 +122,14 @@ def resolve_model_path(file_name: str) -> str:
     return path
 
 
+def share_cores(replicas: int, cores: Optional[int] = None) -> None:
+    """with several PyTorch replicas on CPU, cap torch's threads at cores // replicas,
+    so replicas running at once share the cores instead of each taking all of them"""
+    if config.BACKEND == "whisper" and DEVICE == "cpu" and replicas > 1:
+        budget = max(1, (cores or os.cpu_count() or 1) // replicas)
+        torch.set_num_threads(min(torch.get_num_threads(), budget))
+
+
 def get_model(file_name: Optional[str] = None) -> ModelPool:
     """load a model from disk into a pool of WF_MODEL_REPLICAS replicas (cached)"""
     name = file_name or config.DEFAULT_MODEL
@@ -130,11 +138,10 @@ def get_model(file_name: Optional[str] = None) -> ModelPool:
         with _models_lock:
             if name not in models:
                 # replicas are loaded again: native models can't be deep-copied
-                load = backend().load
+                load, replicas = backend().load, max(1, config.MODEL_REPLICAS)
+                share_cores(replicas)
                 models[name] = ModelPool(
-                    load(path),
-                    max(1, config.MODEL_REPLICAS),
-                    clone=lambda _model: load(path),
+                    load(path), replicas, clone=lambda _model: load(path)
                 )
     return models[name]
 

@@ -148,6 +148,12 @@ threads. Sessions using the same model take turns. `WF_MODEL_REPLICAS` (default 
 many copies of each model so that many transcriptions run in parallel, at the cost of memory per
 copy. They run on a dedicated pool of `WF_TRANSCRIBE_WORKERS` threads (default 8).
 
+With several `whisper` replicas on CPU, each gets `cores / WF_MODEL_REPLICAS` PyTorch threads
+(never more than PyTorch's default), so replicas running at once share the cores instead of each
+taking all of them. Replicas add throughput only when the machine has spare compute: on an 8-core
+Apple Silicon Mac, `tiny.en` tops out at about 9–10 transcriptions per second however it is split
+into replicas, threads or processes.
+
 ## Metrics
 
 `WF_METRICS=1` prints a line to stderr for every transcription and every final:
