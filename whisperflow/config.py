@@ -43,6 +43,9 @@ COMMIT_PREFIX = get_int("WF_COMMIT_PREFIX", 1) != 0
 COMMIT_AFTER_MS = get_int("WF_COMMIT_AFTER_MS", 4000)
 # never commit words ending within this much of the window's end
 COMMIT_MARGIN_MS = get_int("WF_COMMIT_MARGIN_MS", 1000)
+# transcribe once this much new audio arrived, and never when all of it is silence;
+# 0 (default) transcribes every cycle; 250 suits a real-time microphone
+MIN_NEW_AUDIO_MS = get_int("WF_MIN_NEW_AUDIO_MS", 0)
 # print per-call timings and time-to-final (see whisperflow/metrics.py)
 METRICS = get_int("WF_METRICS", 0) != 0
 

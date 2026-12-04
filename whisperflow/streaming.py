@@ -122,6 +122,8 @@ class Segment:  # pylint: disable=too-many-instance-attributes
         # audio since speech started; how much of it the last transcription saw, and
         # how much there was when the text last changed
         self.audio_ms = self.seen_ms = self.changed_ms = 0.0
+        # how much audio there was at the latest speech chunk
+        self.voiced_ms = 0.0
         self.committed, self.prev_words = "", []
         # the latest partial's data; new speech makes it stale
         self.last: Optional[dict] = None
@@ -138,12 +140,25 @@ class Segment:  # pylint: disable=too-many-instance-attributes
             self.speech_at = time.time()
         if self.has_speech:
             self.audio_ms += duration_ms(chunk)
+        if not is_silent(chunk):
+            self.voiced_ms = self.audio_ms
 
         # before any speech, keep only WF_SILENCE_MS of lead-in audio
         while not self.has_speech and len(self.window) > 1:
             if self.silent_ms - duration_ms(self.window[0]) < config.SILENCE_MS:
                 break
             self.silent_ms -= duration_ms(self.window.pop(0))
+
+    def is_due(self) -> bool:
+        """true when enough new audio arrived for a transcription to tell more
+
+        With WF_MIN_NEW_AUDIO_MS, a cycle without that much new audio, or whose new
+        audio is all silence, can't change the transcript and is skipped.
+        """
+        return not config.MIN_NEW_AUDIO_MS or (
+            self.audio_ms - self.seen_ms >= config.MIN_NEW_AUDIO_MS
+            and self.voiced_ms > self.seen_ms
+        )
 
     def is_full(self) -> bool:
         """true when the window reached the cap"""
@@ -276,7 +291,7 @@ async def transcribe(
             segment = await close_segment(transcriber, segment, segment_closed)
             continue
 
-        if not segment.has_speech:
+        if not segment.has_speech or not segment.is_due():
             continue
 
         data = await transcribe_segment(transcriber, segment, segment.wants_words())
