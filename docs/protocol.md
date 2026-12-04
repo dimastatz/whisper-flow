@@ -108,7 +108,9 @@ A segment is sent with `is_partial: false` when the first of these happens:
 1. **Silence.** Speech is followed by `WF_SILENCE_MS` (default 600) of silence. A chunk is silent
    when every sample is below `WF_SILENCE_THRESHOLD` (default 500). The final arrives within one
    transcription cycle of the pause.
-2. **Stable text.** Two consecutive transcriptions are equal, ignoring case and punctuation.
+2. **Stable text.** The transcript, ignoring case and punctuation, stays unchanged over
+   `WF_SILENCE_MS` of new audio, or over repeated transcriptions of the same audio. A pause
+   between words doesn't end a segment, even when no new word was recognized in it.
 3. **Window cap.** The segment reaches `WF_MAX_WINDOW_CHUNKS` frames (default 1000, about 64 s at
    1024-sample frames). It is sent as a final and a new segment starts, so no audio is dropped.
 4. **`flush` / `stop`** from the client.
