@@ -24,6 +24,8 @@ SAMPLE_RATE = get_int("WF_SAMPLE_RATE", 16000)
 CHUNK_SIZE = get_int("WF_CHUNK_SIZE", 1024)
 SILENCE_THRESHOLD = get_int("WF_SILENCE_THRESHOLD", 500)
 SILENCE_MS = get_int("WF_SILENCE_MS", 600)
+# "silero" tells speech from noise with a small model (pip install whisperflow[vad])
+VAD = os.environ.get("WF_VAD", "")
 
 # model / transcription
 DEFAULT_MODEL = os.environ.get("WF_MODEL", "tiny.en.pt")

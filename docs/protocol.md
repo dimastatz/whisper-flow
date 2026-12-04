@@ -115,6 +115,12 @@ A segment is sent with `is_partial: false` when the first of these happens:
    1024-sample frames). It is sent as a final and a new segment starts, so no audio is dropped.
 4. **`flush` / `stop`** from the client.
 
+With `WF_VAD=silero` (`pip install whisperflow[vad]`), a loud chunk also counts as silent when
+the [Silero](https://github.com/snakers4/silero-vad) voice detector hears no speech in it, so
+background noise such as a fan no longer keeps a segment open or gets transcribed. Each session
+gets its own detector (about 2 MB, 0.3 ms per chunk on CPU). Keep `WF_SILENCE_MS` at 600: shorter
+values split sentences at short pauses.
+
 Audio that contains only silence is not transcribed. Before speech starts, at most
 `WF_SILENCE_MS` of lead-in audio is kept. Set `WF_SILENCE_THRESHOLD=0` to treat all audio as
 speech, for example with very quiet input.

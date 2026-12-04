@@ -12,7 +12,7 @@ from typing import Callable, Optional
 
 import numpy as np
 
-from whisperflow import config, metrics
+from whisperflow import config, metrics, vad
 
 
 LOG = logging.getLogger(__name__)
@@ -68,9 +68,11 @@ async def safe_transcribe(transcriber: Callable[[list], dict], window: list):
 
 
 def is_silent(chunk: bytes) -> bool:
-    """true when every int16 sample in the chunk is below the silence threshold"""
+    """true when every int16 sample is below the silence threshold, or when the
+    session's voice detector (WF_VAD) hears no speech in it"""
     samples = np.frombuffer(chunk[: len(chunk) // 2 * 2], np.int16).astype(np.int32)
-    return not samples.size or int(np.max(np.abs(samples))) < config.SILENCE_THRESHOLD
+    quiet = not samples.size or int(np.max(np.abs(samples))) < config.SILENCE_THRESHOLD
+    return quiet or not vad.is_speech(chunk)
 
 
 def duration_ms(chunk: bytes) -> float:
@@ -256,6 +258,7 @@ async def transcribe(
     segment_closed: Callable[[dict], None],
 ):
     """the transcription loop"""
+    vad.use(config.VAD)
     segment = Segment()
 
     while not should_stop[0]:
