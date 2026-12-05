@@ -34,6 +34,7 @@ setup(
     extras_require={
         "whispercpp": ["pywhispercpp"],
         "faster-whisper": ["faster-whisper"],
+        "vad": ["silero-vad"],
     },
     description="WhisperFlow: Real-Time Transcription Powered by OpenAI Whisper",
     long_description=long_description,
