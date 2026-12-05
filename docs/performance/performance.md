@@ -119,6 +119,8 @@ brings finals in sooner.
 
 ### 8. Faster models
 
+**Measured:** see [Choosing a model](../protocol.md#choosing-a-model).
+
 `distil-small.en` and `distil-large-v3` keep most of the accuracy of the original models with a
 much faster decoder, and quantized variants exist for both backends in item 1. The default
 `tiny.en` is already fast; this matters for users who move to larger models for accuracy.
