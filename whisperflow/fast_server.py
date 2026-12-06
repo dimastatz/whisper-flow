@@ -32,6 +32,8 @@ sessions = {}
 CLOSE_INVALID_OPTIONS = 4000
 # close code when a client sends audio faster than it can be transcribed
 CLOSE_OVERLOADED = 4001
+# values of the start option `result`: Whisper's whole result, or its text only
+RESULTS = ("full", "text")
 
 
 async def stop_all_sessions():
@@ -104,6 +106,10 @@ def transcribe_pcm_chunk(
 async def parse_start(message: dict) -> dict:
     """validate start-frame options; raise ValueError on a bad one"""
     options = {"prompt": ts.check_prompt(message.get("prompt"))}
+    result = message.get("result", "full")
+    if result not in RESULTS:
+        raise ValueError(f"unknown result: {result}")
+    options["slim"] = result == "text"
     language = message.get("language")
     if language is not None:
         if language not in LANGUAGES:
@@ -155,7 +161,7 @@ async def websocket_endpoint(websocket: WebSocket):
         await websocket.close(code=1013)
         return
 
-    options = {"model": ts.get_model(), "lang": "en", "prompt": None}
+    options = {"model": ts.get_model(), "lang": "en", "prompt": None, "slim": False}
     session = None
 
     async def transcribe_async(chunks: list, context: str = "", words: bool = False):
@@ -170,6 +176,8 @@ async def websocket_endpoint(websocket: WebSocket):
         )
 
     async def send_back_async(data: dict):
+        if options["slim"]:
+            data = {**data, "data": {"text": data["data"]["text"]}}
         # an in-flight result can land after the client is gone; drop it
         try:
             await websocket.send_json(data)
