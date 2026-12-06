@@ -6,6 +6,8 @@ import uuid
 import asyncio
 import logging
 from queue import Queue
+from collections import deque
+from contextlib import suppress
 from asyncio import FIRST_COMPLETED
 from functools import partial
 from typing import Callable, Optional
@@ -26,16 +28,22 @@ def get_all(queue: Queue) -> list:
     return res
 
 
+# an idle loop re-checks should_stop at least this often
+IDLE_WAIT_S = 1.0
+
+
 class AudioQueue(Queue):
-    """queue that tracks how many audio bytes it holds"""
+    """queue that tracks how many audio bytes it holds, and wakes the idle loop"""
 
     def __init__(self) -> None:
         """ctor"""
         self.queued_bytes = 0
+        self.arrived = asyncio.Event()
         super().__init__()
 
     def _put(self, item) -> None:
         super()._put(item)
+        self.arrived.set()
         if isinstance(item, bytes):
             self.queued_bytes += len(item)
 
@@ -44,6 +52,25 @@ class AudioQueue(Queue):
         if isinstance(item, bytes):
             self.queued_bytes -= len(item)
         return item
+
+
+async def wait_for_items(queue: Queue) -> None:
+    """wait until something is queued: on an AudioQueue's event, else by polling"""
+    arrived = getattr(queue, "arrived", None)
+    if arrived is None:
+        await asyncio.sleep(0.01)
+        return
+    with suppress(asyncio.TimeoutError):
+        await asyncio.wait_for(arrived.wait(), IDLE_WAIT_S)
+    arrived.clear()
+
+
+async def pause(queue: Queue, segment: "Segment") -> None:
+    """between cycles: 10 ms when a transcription is due, else until audio arrives"""
+    if segment.has_speech and segment.is_due():
+        await asyncio.sleep(0.01)
+    else:
+        await wait_for_items(queue)
 
 
 class FlushRequest:  # pylint: disable=too-few-public-methods
@@ -119,7 +146,9 @@ class Segment:  # pylint: disable=too-many-instance-attributes
 
     def __init__(self) -> None:
         """ctor"""
-        self.window, self.prev_result, self.cycles = [], {}, 0
+        self.window, self.prev_result, self.cycles = deque(), {}, 0
+        # playback duration of the window, kept as chunks come and go
+        self.window_ms = 0.0
         self.has_speech, self.silent_ms = False, 0.0
         # audio since speech started; how much of it the last transcription saw, and
         # how much there was when the text last changed
@@ -134,22 +163,30 @@ class Segment:  # pylint: disable=too-many-instance-attributes
 
     def add(self, chunk: bytes):
         """append a chunk, tracking trailing silence"""
+        chunk_ms, silent = duration_ms(chunk), is_silent(chunk)
         self.window.append(chunk)
-        if is_silent(chunk):
-            self.silent_ms += duration_ms(chunk)
+        self.window_ms += chunk_ms
+        if silent:
+            self.silent_ms += chunk_ms
         else:
             self.has_speech, self.silent_ms, self.last = True, 0.0, None
             self.speech_at = time.time()
         if self.has_speech:
-            self.audio_ms += duration_ms(chunk)
-        if not is_silent(chunk):
+            self.audio_ms += chunk_ms
+        if not silent:
             self.voiced_ms = self.audio_ms
 
         # before any speech, keep only WF_SILENCE_MS of lead-in audio
         while not self.has_speech and len(self.window) > 1:
             if self.silent_ms - duration_ms(self.window[0]) < config.SILENCE_MS:
                 break
-            self.silent_ms -= duration_ms(self.window.pop(0))
+            self.silent_ms -= self.drop_first()
+
+    def drop_first(self) -> float:
+        """drop the oldest chunk; return its duration"""
+        chunk_ms = duration_ms(self.window.popleft())
+        self.window_ms -= chunk_ms
+        return chunk_ms
 
     def is_due(self) -> bool:
         """true when enough new audio arrived for a transcription to tell more
@@ -172,8 +209,7 @@ class Segment:  # pylint: disable=too-many-instance-attributes
 
     def wants_words(self) -> bool:
         """true when the window is long enough for committing to pay off"""
-        window_ms = sum(duration_ms(chunk) for chunk in self.window)
-        return config.COMMIT_PREFIX and window_ms >= config.COMMIT_AFTER_MS
+        return config.COMMIT_PREFIX and self.window_ms >= config.COMMIT_AFTER_MS
 
     def context(self) -> str:
         """the end of the committed text, to keep Whisper's context across commits"""
@@ -187,12 +223,9 @@ class Segment:  # pylint: disable=too-many-instance-attributes
         """commit the words this result agrees on with the previous one"""
         words = words_of(data)
         agreed = common_prefix(self.prev_words, words)
-        window_ms = sum(duration_ms(chunk) for chunk in self.window)
         # keep the tail: words near the end of the window may still change
-        while (
-            agreed
-            and words[agreed - 1]["end"] * 1000 > window_ms - config.COMMIT_MARGIN_MS
-        ):
+        margin_ms = self.window_ms - config.COMMIT_MARGIN_MS
+        while agreed and words[agreed - 1]["end"] * 1000 > margin_ms:
             agreed -= 1
         self.prev_words = words
         if not agreed or agreed >= len(words):
@@ -209,7 +242,8 @@ class Segment:  # pylint: disable=too-many-instance-attributes
         if not dropped:
             return
         self.committed += "".join(word["word"] for word in words[:agreed])
-        del self.window[:dropped]
+        for _ in range(dropped):
+            self.drop_first()
         self.prev_words = words[agreed:]
 
 
@@ -226,7 +260,7 @@ async def transcribe_segment(
         options["context"] = segment.context()
     if words:
         options["words"] = True
-    return await safe_transcribe(partial(transcriber, **options), segment.window)
+    return await safe_transcribe(partial(transcriber, **options), list(segment.window))
 
 
 def with_committed(segment: Segment, data: Optional[dict]) -> dict:
@@ -277,8 +311,8 @@ async def transcribe(
     segment = Segment()
 
     while not should_stop[0]:
+        await pause(queue, segment)
         start = time.time()
-        await asyncio.sleep(0.01)
 
         for item in get_all(queue):
             if isinstance(item, FlushRequest):
@@ -379,4 +413,5 @@ class TranscribeSession:  # pylint: disable=too-few-public-methods
     async def stop(self):
         """stop session"""
         self.should_stop[0] = True
+        self.queue.arrived.set()
         await self.task
