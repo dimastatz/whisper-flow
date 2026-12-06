@@ -155,3 +155,7 @@ serialization and bandwidth for remote servers. Keep the default unchanged, or b
 Wait on the queue instead of polling every 10 ms, keep a running window duration instead of
 summing chunk durations on every check, and use a `deque` instead of `list.pop(0)`. Each is
 negligible next to inference; do them when touching the code anyway.
+
+**Done:** a session with nothing to transcribe sleeps until audio, a flush or `stop` arrives
+(checking at least once a second) instead of waking 100 times a second. While transcribing, the
+10 ms cycle is unchanged. The window is a `deque` with a running duration.
