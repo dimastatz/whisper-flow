@@ -150,6 +150,9 @@ whisper-code read only `data.text`. An opt-in `start` option (e.g. `"result": "t
 serialization and bandwidth for remote servers. Keep the default unchanged, or bump
 `PROTOCOL_VERSION` per [docs/protocol.md](../protocol.md).
 
+**Done:** `{"type": "start", "result": "text"}`. The default is unchanged, so `PROTOCOL_VERSION`
+stays the same.
+
 ### 12. Small CPU cleanups
 
 Wait on the queue instead of polling every 10 ms, keep a running window duration instead of

@@ -67,6 +67,9 @@ and any audio still queued are discarded.
 - `prompt`: vocabulary passed to Whisper as `initial_prompt`, to bias spelling of identifiers,
   product names and jargon. At most `WF_MAX_PROMPT_CHARS` characters (default 800; Whisper only
   uses roughly the last 224 tokens). Omit it or send `""` for no prompt.
+- `result`: `"full"` (the default) sends Whisper's whole result as `data`; `"text"` sends only
+  `{"text": ...}`. Clients that read only the transcript save serialization and bandwidth,
+  which matters most for a remote server.
 
 A malformed or unknown control message gets `{"type": "error", "message": "invalid control"}`
 and the session continues. Clients that send only binary frames work without any control
@@ -81,6 +84,7 @@ messages. Closing the socket without `stop` discards audio not yet transcribed.
 - `data` is Whisper's result; `text` is the transcript of the current segment so far, including
   its committed words (see below). `segments` cover only the uncommitted audio, and their
   timestamps are relative to the start of that audio.
+  With the `start` option `"result": "text"`, `data` is only `{ "text": ... }`.
 - `time` is the processing time of this result in milliseconds.
 - **Partials are not monotonic.** Each partial replaces the previous one for the same segment;
   words can change or disappear. Clients must hold a pending range and replace it, never append.
